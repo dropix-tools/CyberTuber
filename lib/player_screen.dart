@@ -13,7 +13,7 @@ import 'main.dart';
 
 class PlayerScreen extends StatefulWidget {
   const PlayerScreen({super.key, required this.video});
-  final Video video;
+  final V video;
   @override
   State<PlayerScreen> createState() => _PlayerScreenState();
 }
@@ -49,29 +49,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Future<void> _load() async {
     try {
       final id = widget.video.id;
-      StreamManifest m;
-      try {
-        m = await yt.videos.streams.getManifest(id, ytClients: [YoutubeApiClient.androidVr]);
-      } catch (_) {
-        m = await yt.videos.streams.getManifest(id);
-      }
-      if (!mounted) return;
-      manifest = m;
-      // HD: video hasta 1080p + pista de audio externa. Si no hay, stream combinado.
-      final videos = m.videoOnly
-          .where((s) => s.container.name == 'mp4' && s.videoResolution.height <= 1080)
-          .toList()
-        ..sort((a, b) => b.videoResolution.height.compareTo(a.videoResolution.height));
-      if (videos.isNotEmpty && m.audioOnly.isNotEmpty) {
-        await player.open(Media(videos.first.url.toString()), play: false);
-        await player.setAudioTrack(AudioTrack.uri(m.audioOnly.withHighestBitrate().url.toString()));
-        await player.play();
+      if (widget.video.live) {
+        await player.open(Media(await yt.videos.streams.getHttpLiveStreamUrl(id)));
       } else {
+        StreamManifest? m;
+        try {
+          m = await yt.videos.streams.getManifest(id, ytClients: [YoutubeApiClient.androidVr]);
+        } catch (_) {}
+        if (m == null || m.muxed.isEmpty) m = await yt.videos.streams.getManifest(id);
+        if (!mounted) return;
+        manifest = m;
         await player.open(Media(m.muxed.withHighestBitrate().url.toString()));
       }
       if (mounted) setState(() => status = '');
     } catch (e) {
-      if (mounted) setState(() => status = 'ERROR_STREAM: $e');
+      if (mounted) setState(() => status = 'No se pudo reproducir: $e');
     }
   }
 
