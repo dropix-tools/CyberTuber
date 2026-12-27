@@ -5,7 +5,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:media_kit/media_kit.dart';
-import 'package:media_kit_video/media_kit_video.dart';
+import 'package:media_kit_video/media_kit_video.dart' as mkv;
 import 'package:permission_handler/permission_handler.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
@@ -21,7 +21,7 @@ class PlayerScreen extends StatefulWidget {
 class _PlayerScreenState extends State<PlayerScreen> {
   final yt = YoutubeExplode();
   final player = Player();
-  late final controller = VideoController(player);
+  late final controller = mkv.VideoController(player);
   StreamSubscription<Duration>? positionSub;
   StreamManifest? manifest;
   List<(double, double)> segments = [];
@@ -229,9 +229,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
               child: audioOnly
                   ? const Center(
                       child: Text('[MODO_FANTASMA] audio activo', style: TextStyle(color: kGreen)))
-                  : Video(
+                  : mkv.Video(
                       controller: controller,
-                      controls: NoVideoControls,
+                      controls: mkv.NoVideoControls,
                       pauseUponEnteringBackgroundMode: false,
                     ),
             ),
