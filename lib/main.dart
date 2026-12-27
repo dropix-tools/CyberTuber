@@ -12,9 +12,9 @@ import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 import 'player_screen.dart';
 
-const kBg = Color(0xFF050505);
-const kCard = Color(0xFF111111);
-const kGreen = Color(0xFF00FF41);
+const kBg = Color(0xFF000000);
+const kCard = Color(0xFF1C1C1E);
+const kGreen = Color(0xFF00D95A);
 const kCyan = Color(0xFF00F3FF);
 const kFirma = '[ CREATED BY DROPIX TOOLS // CYBERTUBER ]';
 const kRepo = String.fromEnvironment('GH_REPO', defaultValue: 'USUARIO/CyberTuber');
@@ -33,12 +33,35 @@ void main() {
     theme: ThemeData(
       brightness: Brightness.dark,
       scaffoldBackgroundColor: kBg,
-      fontFamily: Platform.isWindows ? 'Consolas' : 'monospace',
       colorScheme: const ColorScheme.dark(primary: kGreen, secondary: kCyan, surface: kCard),
       appBarTheme: const AppBarTheme(backgroundColor: kBg, foregroundColor: kGreen),
     ),
     home: const HomeScreen(),
   ));
+}
+
+class V {
+  V(this.id, this.title, this.author, this.channel, this.secs, this.views, this.live);
+  V.from(Video v)
+      : this(v.id, v.title, v.author, v.channelId.value, v.duration?.inSeconds ?? 0,
+            v.engagement.viewCount, v.isLive);
+  V.json(Map j) : this(VideoId(j['id']), j['t'], j['a'], j['c'], j['d'], j['v'], j['l']);
+  final VideoId id;
+  final String title, author, channel;
+  final int secs, views;
+  final bool live;
+  Map<String, dynamic> toJson() => {
+        'id': id.value, 't': title, 'a': author, 'c': channel, 'd': secs, 'v': views, 'l': live
+      };
+  String get thumb => 'https://i.ytimg.com/vi/${id.value}/hqdefault.jpg';
+  String get time => live
+      ? 'EN VIVO'
+      : Duration(seconds: secs).toString().split('.').first.replaceFirst(RegExp(r'^0:'), '');
+  String get info => views >= 1000000
+      ? '$author · ${(views / 1000000).toStringAsFixed(1)} M vistas'
+      : views >= 1000
+          ? '$author · ${views ~/ 1000} mil vistas'
+          : author;
 }
 
 class HomeScreen extends StatefulWidget {
@@ -50,18 +73,19 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   final yt = YoutubeExplode();
   final search = TextEditingController();
-  int tab = 0;
+  int tab = 0, chip = 0;
   bool loading = false;
   String? error;
-  List<Video> feed = [], trends = [], subVideos = [];
+  List<V> feed = [], shorts = [];
+  Map<String, List<V>> lists = {'history': [], 'later': [], 'liked': []};
   Map<String, String> subs = {}; // channelId -> nombre
   List<File> vault = [];
 
   @override
   void initState() {
     super.initState();
-    _run(() async => feed = await _search('tecnologia programacion'));
-    _loadSubs();
+    _home(0);
+    _loadData();
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkUpdate());
   }
 
@@ -72,7 +96,14 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
-  Future<List<Video>> _search(String q) async => (await yt.search.search(q)).toList();
+  Future<List<V>> _search(String q) async => (await yt.search.search(q)).map(V.from).toList();
+
+  static const chips = {'Todo': 'música y entretenimiento', 'En directo': 'en vivo ahora', 'Juegos': 'gameplay'};
+
+  Future<void> _home(int i) {
+    chip = i;
+    return _run(() async => feed = await _search(chips.values.elementAt(i)));
+  }
 
   Future<void> _run(Future<void> Function() task) async {
     setState(() {
@@ -87,26 +118,48 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) setState(() => loading = false);
   }
 
-  Future<File> _subsFile() async =>
-      File('${(await getApplicationSupportDirectory()).path}/subs.json');
+  Future<File> _file(String n) async =>
+      File('${(await getApplicationSupportDirectory()).path}/$n.json');
 
-  Future<void> _loadSubs() async {
+  Future<void> _loadData() async {
     try {
-      final f = await _subsFile();
-      if (await f.exists()) {
-        subs = Map<String, String>.from(jsonDecode(await f.readAsString()));
+      final f = await _file('subs');
+      if (await f.exists()) subs = Map<String, String>.from(jsonDecode(await f.readAsString()));
+      final l = await _file('lists');
+      if (await l.exists()) {
+        (jsonDecode(await l.readAsString()) as Map).forEach(
+            (k, v) => lists[k] = [for (final j in v as List) V.json(j)]);
       }
+      if (mounted) setState(() {});
     } catch (_) {
-      _msg('No se pudieron leer las suscripciones');
+      _msg('No se pudieron leer tus datos');
     }
   }
 
-  Future<void> _toggleSub(Video v) async {
-    final id = v.channelId.value;
-    final added = !subs.containsKey(id);
-    setState(() => added ? subs[id] = v.author : subs.remove(id));
-    await (await _subsFile()).writeAsString(jsonEncode(subs));
+  Future<void> _toggle(String key, V v) async {
+    final l = lists[key]!;
+    final had = l.any((e) => e.id == v.id);
+    setState(() => had ? l.removeWhere((e) => e.id == v.id) : l.insert(0, v));
+    await (await _file('lists')).writeAsString(jsonEncode(lists));
+    _msg(had ? 'Quitado' : 'Guardado');
+  }
+
+  Future<void> _toggleSub(V v) async {
+    final added = !subs.containsKey(v.channel);
+    setState(() => added ? subs[v.channel] = v.author : subs.remove(v.channel));
+    await (await _file('subs')).writeAsString(jsonEncode(subs));
     _msg(added ? 'Suscrito a ${v.author}' : 'Suscripción eliminada');
+  }
+
+  Future<void> _play(V v) async {
+    final h = lists['history']!
+      ..removeWhere((e) => e.id == v.id)
+      ..insert(0, v);
+    if (h.length > 50) h.removeLast();
+    await (await _file('lists')).writeAsString(jsonEncode(lists));
+    if (!mounted) return;
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerScreen(video: v)));
+    if (mounted) setState(() {});
   }
 
   void _msg(String t) {
@@ -115,20 +168,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _select(int i) async {
     setState(() => tab = i);
-    if (i == 1 && trends.isEmpty) {
-      await _run(() async => trends = await _search('tendencias hoy'));
-    } else if (i == 2) {
-      await _run(() async {
-        final all = <Video>[];
-        for (final id in subs.keys) {
-          all.addAll(await yt.channels.getUploads(ChannelId(id)).take(8).toList());
-        }
-        subVideos = all;
-      });
+    if (i == 1 && shorts.isEmpty) {
+      await _run(() async =>
+          shorts = (await _search('#shorts')).where((v) => v.secs > 0 && v.secs <= 180).toList());
     } else if (i == 3) {
       await _run(() async {
-        final dir = await downloadsDir();
-        vault = dir
+        vault = (await downloadsDir())
             .listSync()
             .whereType<File>()
             .where((f) => f.uri.pathSegments.last.startsWith('CT_'))
@@ -136,6 +181,26 @@ class _HomeScreenState extends State<HomeScreen> {
       });
     }
   }
+
+  void _open(String title, Future<List<V>> items) => Navigator.push(
+      context,
+      MaterialPageRoute(
+          builder: (_) => Scaffold(
+                appBar: AppBar(title: Text(title)),
+                body: FutureBuilder<List<V>>(
+                  future: items,
+                  builder: (_, s) => s.hasError
+                      ? Center(child: Text('Error: ${s.error}'))
+                      : s.hasData
+                          ? _list(s.data!)
+                          : const Center(child: CircularProgressIndicator()),
+                ),
+              )));
+
+  Future<List<V>> _subVideos() async => [
+        for (final id in subs.keys)
+          ...await yt.channels.getUploads(ChannelId(id)).take(8).map(V.from).toList()
+      ];
 
   bool _isNewer(String remote, String local) {
     List<int> p(String s) => s
@@ -208,56 +273,114 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _box({required Widget child, VoidCallback? onTap}) => Material(
         color: kCard,
-        shape: const RoundedRectangleBorder(side: BorderSide(color: kGreen)),
+        borderRadius: BorderRadius.circular(10),
         clipBehavior: Clip.antiAlias,
         child: InkWell(onTap: onTap, child: child),
       );
 
-  Widget _card(Video v) => _box(
-        onTap: () => Navigator.push(
-            context, MaterialPageRoute(builder: (_) => PlayerScreen(video: v))),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Expanded(
-            child: Image.network(v.thumbnails.mediumResUrl,
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => const Icon(Icons.broken_image)),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(8),
-            child: Text(v.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-          ),
-          Row(children: [
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(v.author,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: kCyan, fontSize: 12)),
+  Widget _thumb(V v) => AspectRatio(
+        aspectRatio: 16 / 9,
+        child: Stack(fit: StackFit.expand, children: [
+          Image.network(v.thumb,
+              fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image)),
+          Positioned(
+            right: 6,
+            bottom: 6,
+            child: Container(
+              color: v.live ? Colors.red : Colors.black87,
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+              child: Text(v.time, style: const TextStyle(fontSize: 12)),
             ),
-            IconButton(
-              tooltip: 'Suscribirse',
-              onPressed: () => _toggleSub(v),
-              icon: Icon(subs.containsKey(v.channelId.value) ? Icons.star : Icons.star_border,
-                  color: kCyan),
-            ),
-          ]),
+          ),
         ]),
       );
 
-  Widget _grid(List<Video> list) => list.isEmpty
-      ? Center(child: Text(tab == 2 ? '> marca ★ en un canal para seguirlo' : '> sin_resultados'))
-      : GridView.builder(
-          padding: const EdgeInsets.all(12),
-          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 400, mainAxisExtent: 290, crossAxisSpacing: 12, mainAxisSpacing: 12),
-          itemCount: list.length,
-          itemBuilder: (_, i) => _card(list[i]),
+  Widget _card(V v) => InkWell(
+        onTap: () => _play(v),
+        child: Column(children: [
+          _thumb(v),
+          ListTile(
+            title: Text(v.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+            subtitle: Text(v.info, maxLines: 1, overflow: TextOverflow.ellipsis),
+            trailing: PopupMenuButton<String>(
+              onSelected: (k) => k == 'sub' ? _toggleSub(v) : _toggle(k, v),
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                    value: 'sub',
+                    child: Text(subs.containsKey(v.channel) ? 'Anular suscripción' : 'Suscribirse')),
+                const PopupMenuItem(value: 'later', child: Text('Ver más tarde (poner/quitar)')),
+                const PopupMenuItem(value: 'liked', child: Text('Me gusta (poner/quitar)')),
+              ],
+            ),
+          ),
+        ]),
+      );
+
+  Widget _list(List<V> l) => l.isEmpty
+      ? const Center(child: Text('No hay videos todavía'))
+      : ListView.builder(itemCount: l.length, itemBuilder: (_, i) => _card(l[i]));
+
+  Widget _homeTab() => Column(children: [
+        Row(children: [
+          for (var i = 0; i < chips.length; i++)
+            TextButton(
+              onPressed: () => _home(i),
+              child: Text(chips.keys.elementAt(i),
+                  style: TextStyle(
+                      color: chip == i ? Colors.white : Colors.grey,
+                      fontWeight: FontWeight.bold)),
+            ),
+        ]),
+        Expanded(child: _list(feed)),
+      ]);
+
+  Widget _mine() {
+    Widget tile(IconData icon, String t, Future<List<V>> Function() items) => _box(
+          onTap: () => _open(t, items()),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(icon, color: kGreen),
+            const SizedBox(height: 8),
+            Text(t, textAlign: TextAlign.center),
+          ]),
         );
+    return ListView(padding: const EdgeInsets.all(12), children: [
+      const Text('Vistos recientemente', style: TextStyle(fontWeight: FontWeight.bold)),
+      SizedBox(
+        height: 160,
+        child: ListView(scrollDirection: Axis.horizontal, children: [
+          for (final v in lists['history']!.take(10))
+            Container(
+              width: 180,
+              padding: const EdgeInsets.only(top: 8, right: 8),
+              child: InkWell(
+                onTap: () => _play(v),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  _thumb(v),
+                  Text(v.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+                ]),
+              ),
+            ),
+        ]),
+      ),
+      GridView.count(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        crossAxisCount: 2,
+        childAspectRatio: 1.8,
+        mainAxisSpacing: 10,
+        crossAxisSpacing: 10,
+        children: [
+          tile(Icons.subscriptions_outlined, 'Suscripciones', _subVideos),
+          tile(Icons.history, 'Historial', () async => lists['history']!),
+          tile(Icons.watch_later_outlined, 'Ver más tarde', () async => lists['later']!),
+          tile(Icons.thumb_up_outlined, 'Me gusta', () async => lists['liked']!),
+        ],
+      ),
+    ]);
+  }
 
   Widget _vault() => ListView(padding: const EdgeInsets.all(12), children: [
-        const Text(kFirma, textAlign: TextAlign.center, style: TextStyle(color: kCyan)),
-        const SizedBox(height: 12),
-        if (vault.isEmpty) const Text('> bóveda_vacía: descarga algo desde el reproductor'),
+        if (vault.isEmpty) const Text('Sin descargas todavía'),
         for (final f in vault)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
@@ -279,32 +402,32 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final body = [() => _grid(feed), () => _grid(trends), () => _grid(subVideos), _vault][tab];
+    final body = [_homeTab, () => _list(shorts), _mine, _vault][tab];
     return Scaffold(
       appBar: AppBar(
-        title: const FittedBox(child: Text(kFirma, style: TextStyle(fontSize: 16))),
-      ),
-      body: Column(children: [
-        Padding(
-          padding: const EdgeInsets.all(12),
+        titleSpacing: 12,
+        title: SizedBox(
+          height: 42,
           child: TextField(
             controller: search,
             textInputAction: TextInputAction.search,
-            style: const TextStyle(color: kGreen),
-            decoration: const InputDecoration(
-              hintText: '> buscar_video...',
+            decoration: InputDecoration(
+              hintText: 'Buscar',
+              prefixIcon: const Icon(Icons.search),
               filled: true,
               fillColor: kCard,
-              enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: kGreen)),
-              focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: kCyan, width: 2)),
+              contentPadding: EdgeInsets.zero,
+              border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
             ),
             onSubmitted: (q) {
               if (q.trim().isEmpty) return;
-              setState(() => tab = 0);
-              _run(() async => feed = await _search(q.trim()));
+              _open(q.trim(), _search(q.trim()));
             },
           ),
         ),
+      ),
+      body: Column(children: [
         if (loading) const LinearProgressIndicator(),
         if (error != null) Padding(padding: const EdgeInsets.all(8), child: Text(error!)),
         Expanded(child: body()),
@@ -315,10 +438,10 @@ class _HomeScreenState extends State<HomeScreen> {
         selectedIndex: tab,
         onDestinationSelected: _select,
         destinations: const [
-          NavigationDestination(icon: Icon(Icons.terminal), label: 'Feed'),
-          NavigationDestination(icon: Icon(Icons.whatshot), label: 'Tendencias'),
-          NavigationDestination(icon: Icon(Icons.subscriptions), label: 'Subs'),
-          NavigationDestination(icon: Icon(Icons.lock), label: 'Bóveda'),
+          NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Inicio'),
+          NavigationDestination(icon: Icon(Icons.bolt), label: 'Shorts'),
+          NavigationDestination(icon: Icon(Icons.video_library_outlined), label: 'Mis videos'),
+          NavigationDestination(icon: Icon(Icons.folder_outlined), label: 'Local'),
         ],
       ),
     );
