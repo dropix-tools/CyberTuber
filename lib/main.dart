@@ -1,3 +1,4 @@
+import 'package:audio_service/audio_service.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -24,9 +25,83 @@ Future<Directory> downloadsDir() async {
   return await getDownloadsDirectory() ?? await getApplicationDocumentsDirectory();
 }
 
-void main() {
+Background? bg;
+
+class Background extends BaseAudioHandler with SeekHandler {
+  Player? player;
+  final subs = <StreamSubscription>[];
+
+  void attach(Player p, V v) {
+    detach();
+    player = p;
+    mediaItem.add(MediaItem(
+        id: v.id.value,
+        title: v.title,
+        artist: v.author,
+        artUri: Uri.parse(v.thumb),
+        duration: v.live ? null : Duration(seconds: v.secs)));
+    subs.add(p.stream.playing.listen((_) => _publish()));
+    subs.add(p.stream.buffering.listen((_) => _publish()));
+    subs.add(p.stream.position
+        .map((d) => d.inSeconds ~/ 5)
+        .distinct()
+        .listen((_) => _publish()));
+  }
+
+  void _publish() {
+    final p = player;
+    if (p == null) return;
+    playbackState.add(PlaybackState(
+      controls: [
+        MediaControl.rewind,
+        p.state.playing ? MediaControl.pause : MediaControl.play,
+        MediaControl.fastForward,
+      ],
+      androidCompactActionIndices: const [0, 1, 2],
+      systemActions: const {MediaAction.seek},
+      processingState: AudioProcessingState.ready,
+      playing: p.state.playing,
+      updatePosition: p.state.position,
+    ));
+  }
+
+  void detach() {
+    for (final s in subs) {
+      s.cancel();
+    }
+    subs.clear();
+    player = null;
+    playbackState.add(PlaybackState());
+  }
+
+  @override
+  Future<void> play() async => player?.play();
+  @override
+  Future<void> pause() async => player?.pause();
+  @override
+  Future<void> seek(Duration position) async {
+    await player?.seek(position);
+    _publish();
+  }
+}
+
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
+  if (Platform.isAndroid) {
+    try {
+      bg = await AudioService.init(
+        builder: Background.new,
+        config: const AudioServiceConfig(
+          androidNotificationChannelId: 'com.cybertuber.audio',
+          androidNotificationChannelName: 'Reproducción',
+          androidNotificationOngoing: true,
+        ),
+      );
+    } catch (e) {
+      debugPrint('Segundo plano: $e');
+    }
+  }
   runApp(MaterialApp(
     title: 'CyberTuber',
     debugShowCheckedModeBanner: false,
@@ -495,71 +570,4 @@ class _HomeScreenState extends State<HomeScreen> {
 
 class PlayerScreen extends StatefulWidget {
   const PlayerScreen(
-      {super.key, required this.video, required this.isOn, required this.toggle, required this.open});
-  final V video;
-  final bool Function(String) isOn;
-  final Future<void> Function(String) toggle;
-  final Future<void> Function(V) open;
-  @override
-  State<PlayerScreen> createState() => _PlayerScreenState();
-}
-
-class _PlayerScreenState extends State<PlayerScreen> {
-  final yt = YoutubeExplode();
-  final player = Player();
-  late final controller = mkv.VideoController(player);
-  StreamSubscription<Duration>? positionSub;
-  StreamManifest? manifest;
-  List<(double, double)> segments = [];
-  bool audioOnly = false;
-  double? progress;
-  String status = 'Cargando...';
-  Video? details;
-  Channel? channel;
-  List<Comment> comments = [];
-  List<V> related = [];
-  bool showControls = false;
-
-  @override
-  void initState() {
-    super.initState();
-    positionSub = player.stream.position.listen(_skip);
-    _load();
-    _loadSponsors();
-    _loadInfo();
-  }
-
-  @override
-  void dispose() {
-    positionSub?.cancel();
-    player.dispose();
-    // Si hay una descarga activa, _save cierra el cliente al terminar.
-    if (progress == null) yt.close();
-    super.dispose();
-  }
-
-  Future<void> _load() async {
-    try {
-      final id = widget.video.id;
-      if (widget.video.live) {
-        await player.open(Media(await yt.videos.streams.getHttpLiveStreamUrl(id)));
-      } else {
-        StreamManifest? m;
-        try {
-          m = await yt.videos.streams.getManifest(id, ytClients: [YoutubeApiClient.androidVr]);
-        } catch (_) {}
-        if (m == null || m.muxed.isEmpty) m = await yt.videos.streams.getManifest(id);
-        if (!mounted) return;
-        manifest = m;
-        await player.open(Media(m.muxed.withHighestBitrate().url.toString()));
-      }
-      if (mounted) setState(() => status = '');
-    } catch (e) {
-      if (mounted) setState(() => status = 'No se pudo reproducir: $e');
-    }
-  }
-
-  Future<void> _loadSponsors() async {
-    try {
-      final uri = Uri.https('sponsor.ajay.app', '/api/skipSegments', {
-        'videoID': widget.video.id.
+      {super.key, required this.video, required this.isOn, required this.toggle,
