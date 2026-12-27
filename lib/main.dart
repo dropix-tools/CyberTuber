@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:media_kit/media_kit.dart';
@@ -9,8 +8,9 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
-
-import 'player_screen.dart';
+import 'dart:async';
+import 'package:flutter/services.dart';
+import 'package:media_kit_video/media_kit_video.dart' as mkv;
 
 const kBg = Color(0xFF000000);
 const kCard = Color(0xFF1C1C1E);
@@ -151,6 +151,33 @@ class _HomeScreenState extends State<HomeScreen> {
     _msg(added ? 'Suscrito a ${v.author}' : 'Suscripción eliminada');
   }
 
+  Future<void> _addToList(V v) async {
+    var typed = '';
+    final name = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Añadir a una lista'),
+        content: SingleChildScrollView(
+          child: Column(children: [
+            for (final k in lists.keys.where((k) => k.startsWith('pl:')))
+              TextButton(
+                  onPressed: () => Navigator.pop(c, k.substring(3)),
+                  child: Text(k.substring(3))),
+            TextField(
+                decoration: const InputDecoration(hintText: 'Nueva lista'),
+                onChanged: (t) => typed = t),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, typed.trim()), child: const Text('Crear')),
+        ],
+      ),
+    );
+    if (name == null || name.isEmpty) return;
+    lists.putIfAbsent('pl:$name', () => []);
+    await _toggle('pl:$name', v);
+  }
+
   Future<void> _play(V v) async {
     final h = lists['history']!
       ..removeWhere((e) => e.id == v.id)
@@ -158,7 +185,18 @@ class _HomeScreenState extends State<HomeScreen> {
     if (h.length > 50) h.removeLast();
     await (await _file('lists')).writeAsString(jsonEncode(lists));
     if (!mounted) return;
-    await Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerScreen(video: v)));
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerScreen(
+          video: v,
+          isOn: (k) => k == 'sub'
+              ? subs.containsKey(v.channel)
+              : lists[k]!.any((e) => e.id == v.id),
+          toggle: (k) => k == 'sub'
+              ? _toggleSub(v)
+              : k == 'pl'
+                  ? _addToList(v)
+                  : _toggle(k, v),
+          open: _play,
+        )));
     if (mounted) setState(() {});
   }
 
@@ -303,12 +341,17 @@ class _HomeScreenState extends State<HomeScreen> {
             title: Text(v.title, maxLines: 2, overflow: TextOverflow.ellipsis),
             subtitle: Text(v.info, maxLines: 1, overflow: TextOverflow.ellipsis),
             trailing: PopupMenuButton<String>(
-              onSelected: (k) => k == 'sub' ? _toggleSub(v) : _toggle(k, v),
+              onSelected: (k) => k == 'sub'
+                  ? _toggleSub(v)
+                  : k == 'pl'
+                      ? _addToList(v)
+                      : _toggle(k, v),
               itemBuilder: (_) => [
                 PopupMenuItem(
                     value: 'sub',
                     child: Text(subs.containsKey(v.channel) ? 'Anular suscripción' : 'Suscribirse')),
                 const PopupMenuItem(value: 'later', child: Text('Ver más tarde (poner/quitar)')),
+                const PopupMenuItem(value: 'pl', child: Text('Añadir a lista')),
                 const PopupMenuItem(value: 'liked', child: Text('Me gusta (poner/quitar)')),
               ],
             ),
@@ -374,6 +417,8 @@ class _HomeScreenState extends State<HomeScreen> {
           tile(Icons.history, 'Historial', () async => lists['history']!),
           tile(Icons.watch_later_outlined, 'Ver más tarde', () async => lists['later']!),
           tile(Icons.thumb_up_outlined, 'Me gusta', () async => lists['liked']!),
+          for (final k in lists.keys.where((k) => k.startsWith('pl:')))
+            tile(Icons.playlist_play, k.substring(3), () async => lists[k]!),
         ],
       ),
     ]);
@@ -447,3 +492,74 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 }
+
+class PlayerScreen extends StatefulWidget {
+  const PlayerScreen(
+      {super.key, required this.video, required this.isOn, required this.toggle, required this.open});
+  final V video;
+  final bool Function(String) isOn;
+  final Future<void> Function(String) toggle;
+  final Future<void> Function(V) open;
+  @override
+  State<PlayerScreen> createState() => _PlayerScreenState();
+}
+
+class _PlayerScreenState extends State<PlayerScreen> {
+  final yt = YoutubeExplode();
+  final player = Player();
+  late final controller = mkv.VideoController(player);
+  StreamSubscription<Duration>? positionSub;
+  StreamManifest? manifest;
+  List<(double, double)> segments = [];
+  bool audioOnly = false;
+  double? progress;
+  String status = 'Cargando...';
+  Video? details;
+  Channel? channel;
+  List<Comment> comments = [];
+  List<V> related = [];
+  bool showControls = false;
+
+  @override
+  void initState() {
+    super.initState();
+    positionSub = player.stream.position.listen(_skip);
+    _load();
+    _loadSponsors();
+    _loadInfo();
+  }
+
+  @override
+  void dispose() {
+    positionSub?.cancel();
+    player.dispose();
+    // Si hay una descarga activa, _save cierra el cliente al terminar.
+    if (progress == null) yt.close();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final id = widget.video.id;
+      if (widget.video.live) {
+        await player.open(Media(await yt.videos.streams.getHttpLiveStreamUrl(id)));
+      } else {
+        StreamManifest? m;
+        try {
+          m = await yt.videos.streams.getManifest(id, ytClients: [YoutubeApiClient.androidVr]);
+        } catch (_) {}
+        if (m == null || m.muxed.isEmpty) m = await yt.videos.streams.getManifest(id);
+        if (!mounted) return;
+        manifest = m;
+        await player.open(Media(m.muxed.withHighestBitrate().url.toString()));
+      }
+      if (mounted) setState(() => status = '');
+    } catch (e) {
+      if (mounted) setState(() => status = 'No se pudo reproducir: $e');
+    }
+  }
+
+  Future<void> _loadSponsors() async {
+    try {
+      final uri = Uri.https('sponsor.ajay.app', '/api/skipSegments', {
+        'videoID': widget.video.id.
