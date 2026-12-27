@@ -1,0 +1,100 @@
+name: Build CyberTuber
+
+on:
+  push:
+    branches: [main]
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter create --project-name cybertuber --org com.cybertuber --platforms=android .
+      - name: Logo Android
+        run: |
+          python3 - <<'PY'
+          import base64, glob
+          png = base64.b64decode(open('assets/logo.txt').read())
+          for f in glob.glob('android/app/src/main/res/mipmap-*/ic_launcher.png'):
+              open(f, 'wb').write(png)
+          PY
+      - name: Permisos en AndroidManifest
+        run: |
+          python3 - <<'PY'
+          p = 'android/app/src/main/AndroidManifest.xml'
+          s = open(p).read()
+          names = ['INTERNET', 'WRITE_EXTERNAL_STORAGE', 'READ_MEDIA_VIDEO',
+                   'READ_MEDIA_AUDIO', 'REQUEST_INSTALL_PACKAGES']
+          perms = ''.join(f'<uses-permission android:name="android.permission.{n}"/>\n    '
+                          for n in names if f'permission.{n}"' not in s)
+          s = s.replace('<application', perms + '<application android:requestLegacyExternalStorage="true"', 1)
+          s = s.replace('android:label="cybertuber"', 'android:label="CyberTuber"')
+          open(p, 'w').write(s)
+          PY
+      - name: Firma estable (necesaria para auto-actualizar)
+        env:
+          KS: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS" ]; then
+            mkdir -p ~/.android
+            echo "$KS" | base64 -d > ~/.android/debug.keystore
+          else
+            echo "::warning::Sin DEBUG_KEYSTORE_B64: las actualizaciones no se podran instalar encima."
+          fi
+      - run: flutter pub get
+      - name: Compilar APK
+        run: |
+          ARGS="--dart-define=GH_REPO=${{ github.repository }} --build-number=${{ github.run_number }}"
+          if [ "${{ github.event_name }}" = "release" ]; then
+            TAG="${{ github.event.release.tag_name }}"
+            ARGS="$ARGS --build-name=${TAG#v}"
+          fi
+          flutter build apk --release $ARGS
+          cp build/app/outputs/flutter-apk/app-release.apk CyberTuber-Android.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: CyberTuber-Android, path: CyberTuber-Android.apk }
+      - if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with: { files: CyberTuber-Android.apk }
+
+  build-windows:
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter create --project-name cybertuber --org com.cybertuber --platforms=windows .
+      - name: Logo Windows
+        shell: python
+        run: |
+          import base64, struct
+          png = base64.b64decode(open('assets/logo.txt').read())
+          head = struct.pack('<HHHBBBBHHII', 0, 1, 1, 192, 192, 0, 0, 1, 32, len(png), 22)
+          open('windows/runner/resources/app_icon.ico', 'wb').write(head + png)
+      - run: flutter pub get
+      - name: Compilar Windows
+        shell: bash
+        run: |
+          ARGS="--dart-define=GH_REPO=${{ github.repository }}"
+          if [ "${{ github.event_name }}" = "release" ]; then
+            TAG="${{ github.event.release.tag_name }}"
+            ARGS="$ARGS --build-name=${TAG#v}"
+          fi
+          flutter build windows --release $ARGS
+      - run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath CyberTuber-Windows.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: CyberTuber-Windows, path: CyberTuber-Windows.zip }
+      - if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with: { files: CyberTuber-Windows.zip }
