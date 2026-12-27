@@ -34,11 +34,25 @@ jobs:
           p = 'android/app/src/main/AndroidManifest.xml'
           s = open(p).read()
           names = ['INTERNET', 'WRITE_EXTERNAL_STORAGE', 'READ_MEDIA_VIDEO',
-                   'READ_MEDIA_AUDIO', 'REQUEST_INSTALL_PACKAGES']
+                   'READ_MEDIA_AUDIO', 'REQUEST_INSTALL_PACKAGES', 'WAKE_LOCK',
+                   'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_MEDIA_PLAYBACK']
           perms = ''.join(f'<uses-permission android:name="android.permission.{n}"/>\n    '
                           for n in names if f'permission.{n}"' not in s)
           s = s.replace('<application', perms + '<application android:requestLegacyExternalStorage="true"', 1)
           s = s.replace('android:label="cybertuber"', 'android:label="CyberTuber"')
+          assert 'android:name=".MainActivity"' in s
+          s = s.replace('android:name=".MainActivity"',
+                        'android:name="com.ryanheise.audioservice.AudioServiceActivity"')
+          extra = (
+              '<service android:name="com.ryanheise.audioservice.AudioService" '
+              'android:foregroundServiceType="mediaPlayback" android:exported="true">'
+              '<intent-filter><action android:name="android.media.browse.MediaBrowserService"/>'
+              '</intent-filter></service>'
+              '<receiver android:name="com.ryanheise.audioservice.MediaButtonReceiver" '
+              'android:exported="true"><intent-filter>'
+              '<action android:name="android.intent.action.MEDIA_BUTTON"/>'
+              '</intent-filter></receiver>')
+          s = s.replace('</application>', extra + '</application>')
           open(p, 'w').write(s)
           PY
       - name: Firma estable (necesaria para auto-actualizar)
