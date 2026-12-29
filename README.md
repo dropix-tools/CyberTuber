@@ -1,0 +1,30 @@
+<div align="center">
+
+<img src="assets/logo.png" width="140" alt="Logo de CyberTuber">
+
+# CyberTuber
+
+**Cliente de video para Android y Windows, hecho con Flutter**
+
+[⬇️ Descargar la última versión](https://github.com/dropix-tools/CyberTuber/releases/latest)
+
+</div>
+
+## Funciones
+
+- Búsqueda y reproducción
+- Autoplay, cola, repetir y velocidad
+- Temporizador de apagado
+- Modo solo audio
+- Salto de patrocinios (SponsorBlock)
+- Suscripciones, listas e historial
+- Descarga de video y audio
+
+## Instalación
+
+- **Android:** descarga el APK e instálalo.
+- **Windows:** descarga el ZIP, descomprímelo y abre el `.exe`.
+
+---
+
+<div align="center">Created by dropix tools</div>
