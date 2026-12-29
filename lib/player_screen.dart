@@ -15,13 +15,15 @@ import 'package:media_kit_video/media_kit_video.dart' as mkv;
 
 import 'main.dart';
 
+final List<V> cola = [];
+
 class PlayerScreen extends StatefulWidget {
   const PlayerScreen(
-      {super.key, required this.video, required this.isOn, required this.toggle, required this.open});
+      {super.key, required this.video, required this.isOn, required this.toggle, required this.seen});
   final V video;
-  final bool Function(String) isOn;
-  final Future<void> Function(String) toggle;
-  final Future<void> Function(V) open;
+  final bool Function(String, V) isOn;
+  final Future<void> Function(String, V) toggle;
+  final Future<void> Function(V) seen;
   @override
   State<PlayerScreen> createState() => _PlayerScreenState();
 }
@@ -41,12 +43,23 @@ class _PlayerScreenState extends State<PlayerScreen> {
   List<Comment> comments = [];
   List<V> related = [];
   bool showControls = false;
+  late V video = widget.video;
+  int gen = 0;
+  bool autoplay = true, repeat = false, stopAtEnd = false;
+  double speed = 1;
+  Timer? sleep;
+  StreamSubscription<bool>? endSub;
+  final played = <String>{};
 
   @override
   void initState() {
     super.initState();
     positionSub = player.stream.position.listen(_skip);
-    bg?.attach(player, widget.video);
+    endSub = player.stream.completed.listen((end) {
+      if (end) _ended();
+    });
+    played.add(video.id.value);
+    bg?.attach(player, video);
     _load();
     _loadSponsors();
     _loadInfo();
@@ -55,6 +68,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void dispose() {
     positionSub?.cancel();
+    endSub?.cancel();
+    sleep?.cancel();
+    gen++;
     if (bg?.player == player) bg?.detach();
     player.dispose();
     // Si hay una descarga activa, _save cierra el cliente al terminar.
@@ -77,15 +93,106 @@ class _PlayerScreenState extends State<PlayerScreen> {
     await player.play();
   }
 
+  Future<void> _change(V v) async {
+    final g = ++gen;
+    setState(() {
+      video = v;
+      status = 'Cargando...';
+      manifest = null;
+      details = null;
+      channel = null;
+      comments = [];
+      related = [];
+      segments = [];
+    });
+    played.add(v.id.value);
+    bg?.attach(player, v);
+    await player.stop();
+    await widget.seen(v);
+    if (!mounted || g != gen) return;
+    _load();
+    _loadSponsors();
+    _loadInfo();
+  }
+
+  void _ended() {
+    if (!mounted || status.isNotEmpty || video.live || repeat) return;
+    if (stopAtEnd) {
+      stopAtEnd = false;
+      return;
+    }
+    if (cola.isNotEmpty) {
+      _change(cola.removeAt(0));
+    } else if (autoplay) {
+      final next = related.where((r) => !played.contains(r.id.value));
+      if (next.isNotEmpty) _change(next.first);
+    }
+  }
+
+  void _enqueue(V v) {
+    setState(() => cola.add(v));
+    _msg('En cola: ${cola.length}');
+  }
+
+  void _showQueue() => showModalBottomSheet(
+        context: context,
+        backgroundColor: kCard,
+        builder: (_) => StatefulBuilder(
+          builder: (c, refresh) => ListView(children: [
+            if (cola.isEmpty) const ListTile(title: Text('La cola está vacía')),
+            for (var i = 0; i < cola.length; i++)
+              ListTile(
+                title: Text(cola[i].title, maxLines: 2),
+                onTap: () {
+                  Navigator.pop(c);
+                  _change(cola.removeAt(i));
+                },
+                trailing: IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () {
+                      refresh(() => cola.removeAt(i));
+                      setState(() {});
+                    }),
+              ),
+          ]),
+        ),
+      );
+
+  void _setSleep(int minutes) {
+    sleep?.cancel();
+    stopAtEnd = minutes < 0;
+    if (minutes > 0) {
+      sleep = Timer(Duration(minutes: minutes), () {
+        player.pause();
+        _msg('Temporizador: reproducción pausada');
+      });
+    }
+    _msg(minutes == 0
+        ? 'Temporizador apagado'
+        : minutes < 0
+            ? 'Se detendrá al terminar este video'
+            : 'Se pausará en $minutes min');
+  }
+
+  Widget _menu<T>(IconData icon, String label, Map<T, String> items, void Function(T) pick) =>
+      PopupMenuButton<T>(
+        onSelected: pick,
+        itemBuilder: (_) => [
+          for (final e in items.entries) PopupMenuItem<T>(value: e.key, child: Text(e.value)),
+        ],
+        child: IgnorePointer(child: _action(icon, label, () {})),
+      );
+
   Future<void> _load() async {
     const limit = Duration(seconds: 25);
-    final id = widget.video.id;
+    final id = video.id;
+    final g = gen;
     Object? last;
     if (mounted) setState(() => status = 'Cargando...');
-    if (widget.video.live) {
+    if (video.live) {
       try {
         final url = await yt.videos.streams.getHttpLiveStreamUrl(id).timeout(limit);
-        if (!mounted) return;
+        if (!mounted || g != gen) return;
         await player.open(Media(url));
         setState(() => status = '');
         return;
@@ -101,14 +208,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
         YoutubeApiClient.tv,
       ];
       for (var i = 0; i < clients.length; i++) {
-        if (!mounted) return;
+        if (!mounted || g != gen) return;
         setState(() => status = 'Cargando... (intento ${i + 1} de ${clients.length})');
         try {
           final m = await yt.videos.streams
               .getManifest(id, ytClients: [clients[i]]).timeout(limit);
-          if (!mounted) return;
+          if (!mounted || g != gen) return;
           await _openStreams(m);
-          if (!mounted) return;
+          if (!mounted || g != gen) return;
+          await player.setRate(speed);
           setState(() {
             manifest = m;
             status = '';
@@ -119,17 +227,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
         }
       }
     }
-    if (mounted) setState(() => status = 'No se pudo reproducir. Toca para reintentar.\n$last');
+    if (mounted && g == gen) setState(() => status = 'No se pudo reproducir. Toca para reintentar.\n$last');
   }
 
   Future<void> _loadSponsors() async {
+    final g = gen;
     try {
       final uri = Uri.https('sponsor.ajay.app', '/api/skipSegments', {
-        'videoID': widget.video.id.value,
+        'videoID': video.id.value,
         'categories': jsonEncode(['sponsor', 'selfpromo', 'interaction']),
       });
       final r = await http.get(uri);
-      if (r.statusCode != 200) return; // 404 = sin segmentos
+      if (r.statusCode != 200 || g != gen) return; // 404 = sin segmentos
       segments = [
         for (final s in jsonDecode(r.body) as List)
           ((s['segment'][0] as num).toDouble(), (s['segment'][1] as num).toDouble())
@@ -164,6 +273,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final m = manifest;
     if (m == null || progress != null) return;
     setState(() => progress = 0);
+    final name = video.title;
     IOSink? sink;
     File? file;
     try {
@@ -177,7 +287,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         info = m.muxed.where((s) => s.container.name == 'mp4').withHighestBitrate();
       }
       final ext = audio ? (info.container.name == 'mp4' ? 'm4a' : info.container.name) : 'mp4';
-      var title = widget.video.title.replaceAll(RegExp(r'[\\/:*?"<>|\n]'), '_').trim();
+      var title = name.replaceAll(RegExp(r'[\\/:*?"<>|\n]'), '_').trim();
       if (title.length > 50) title = title.substring(0, 50);
       final dir = await downloadsDir();
       await dir.create(recursive: true);
@@ -253,23 +363,25 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Future<void> _loadInfo() async {
-    Future<void> attempt(Future<void> Function() task) async {
+    final g = gen;
+    final v = video;
+    Future<void> attempt<T>(Future<T> Function() task, void Function(T) use) async {
       try {
-        await task();
-        if (mounted) setState(() {});
+        final r = await task();
+        if (mounted && g == gen) setState(() => use(r));
       } catch (e) {
         debugPrint('Info: $e');
       }
     }
 
-    await attempt(() async => channel = await yt.channels.get(ChannelId(widget.video.channel)));
-    await attempt(() async => details = await yt.videos.get(widget.video.id));
+    await attempt(() => yt.channels.get(ChannelId(v.channel)), (r) => channel = r);
+    await attempt(() => yt.videos.get(v.id), (r) => details = r);
     final d = details;
-    if (d == null || !mounted) return;
-    await attempt(() async => related =
-        (await yt.videos.getRelatedVideos(d))?.map(V.from).toList() ?? []);
-    await attempt(() async => comments =
-        (await yt.videos.commentsClient.getComments(d))?.toList() ?? []);
+    if (d == null || !mounted || g != gen) return;
+    await attempt(() => yt.videos.getRelatedVideos(d),
+        (r) => related = r?.map(V.from).toList() ?? []);
+    await attempt(() => yt.videos.commentsClient.getComments(d),
+        (r) => comments = r?.toList() ?? []);
   }
 
   String _short(int n) => n >= 1000000
@@ -294,7 +406,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       );
 
   Future<void> _flip(String key) async {
-    await widget.toggle(key);
+    await widget.toggle(key, video);
     if (mounted) setState(() {});
   }
 
@@ -376,9 +488,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final v = widget.video;
+    final v = video;
     final canSave = manifest != null && progress == null;
-    final subbed = widget.isOn('sub');
+    final subbed = widget.isOn('sub', v);
     final likes = details?.engagement.likeCount;
     final subsCount = channel?.subscribersCount;
     return Scaffold(
@@ -413,7 +525,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  _action(widget.isOn('liked') ? Icons.thumb_up : Icons.thumb_up_outlined,
+                  _action(widget.isOn('liked', v) ? Icons.thumb_up : Icons.thumb_up_outlined,
                       likes == null ? 'Me gusta' : _short(likes), () => _flip('liked')),
                   _action(audioOnly ? Icons.videocam : Icons.headphones,
                       audioOnly ? 'Ver video' : 'Solo audio', _ghost),
@@ -432,6 +544,24 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     ],
                     child: IgnorePointer(child: _action(Icons.hd, 'Calidad', () {})),
                   ),
+                  _action(Icons.queue_music, 'Cola (${cola.length})', _showQueue),
+                  _action(autoplay ? Icons.play_circle : Icons.play_circle_outline,
+                      autoplay ? 'Autoplay: sí' : 'Autoplay: no',
+                      () => setState(() => autoplay = !autoplay)),
+                  _action(repeat ? Icons.repeat_one_on : Icons.repeat_one,
+                      repeat ? 'Repetir: sí' : 'Repetir: no', () {
+                    setState(() => repeat = !repeat);
+                    player.setPlaylistMode(repeat ? PlaylistMode.single : PlaylistMode.none);
+                  }),
+                  _menu<double>(Icons.speed, 'Velocidad ${speed}x', {
+                    for (final s in [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]) s: '${s}x'
+                  }, (s) {
+                    setState(() => speed = s);
+                    player.setRate(s);
+                  }),
+                  _menu<int>(Icons.bedtime_outlined, 'Temporizador', const {
+                    0: 'Apagado', 15: '15 min', 30: '30 min', 60: '60 min', -1: 'Al terminar el video'
+                  }, _setSleep),
                   _action(Icons.fullscreen, 'Pantalla completa', _fullscreen),
                   _action(Icons.download, 'Video',
                       canSave ? () => _save(audio: false) : null),
@@ -451,15 +581,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
               const Divider(),
               for (final r in related)
                 InkWell(
-                  onTap: () {
-                    player.pause();
-                    widget.open(r);
-                  },
+                  onTap: () => _change(r),
                   child: Column(children: [
                     AspectRatio(
                         aspectRatio: 16 / 9,
                         child: Image.network(r.thumb, fit: BoxFit.cover)),
-                    ListTile(title: Text(r.title, maxLines: 2), subtitle: Text(r.info)),
+                    ListTile(
+                        title: Text(r.title, maxLines: 2),
+                        subtitle: Text(r.info),
+                        trailing: IconButton(
+                            icon: const Icon(Icons.playlist_add),
+                            tooltip: 'Añadir a la cola',
+                            onPressed: () => _enqueue(r))),
                   ]),
                 ),
             ]),

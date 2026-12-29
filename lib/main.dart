@@ -13,7 +13,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:media_kit_video/media_kit_video.dart' as mkv;
 
-import 'home.dart';
+import 'splash.dart';
 
 const kBg = Color(0xFF000000);
 const kCard = Color(0xFF1C1C1E);
@@ -34,7 +34,10 @@ class Background extends BaseAudioHandler with SeekHandler {
   final subs = <StreamSubscription>[];
 
   void attach(Player p, V v) {
-    detach();
+    for (final s in subs) {
+      s.cancel();
+    }
+    subs.clear();
     player = p;
     mediaItem.add(MediaItem(
         id: v.id.value,
@@ -113,7 +116,7 @@ Future<void> main() async {
       colorScheme: const ColorScheme.dark(primary: kGreen, secondary: kCyan, surface: kCard),
       appBarTheme: const AppBarTheme(backgroundColor: kBg, foregroundColor: kGreen),
     ),
-    home: const HomeScreen(),
+    home: const Splash(),
   ));
 }
 

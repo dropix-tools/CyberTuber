@@ -132,24 +132,28 @@ class _HomeScreenState extends State<HomeScreen> {
     await _toggle('pl:$name', v);
   }
 
-  Future<void> _play(V v) async {
+  Future<void> _seen(V v) async {
     final h = lists['history']!
       ..removeWhere((e) => e.id == v.id)
       ..insert(0, v);
     if (h.length > 50) h.removeLast();
     await (await _file('lists')).writeAsString(jsonEncode(lists));
+  }
+
+  Future<void> _play(V v) async {
+    await _seen(v);
     if (!mounted) return;
     await Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerScreen(
           video: v,
-          isOn: (k) => k == 'sub'
-              ? subs.containsKey(v.channel)
-              : lists[k]!.any((e) => e.id == v.id),
-          toggle: (k) => k == 'sub'
-              ? _toggleSub(v)
+          isOn: (k, x) => k == 'sub'
+              ? subs.containsKey(x.channel)
+              : lists[k]!.any((e) => e.id == x.id),
+          toggle: (k, x) => k == 'sub'
+              ? _toggleSub(x)
               : k == 'pl'
-                  ? _addToList(v)
-                  : _toggle(k, v),
-          open: _play,
+                  ? _addToList(x)
+                  : _toggle(k, x),
+          seen: _seen,
         )));
     if (mounted) setState(() {});
   }
@@ -305,12 +309,15 @@ class _HomeScreenState extends State<HomeScreen> {
             title: Text(v.title, maxLines: 2, overflow: TextOverflow.ellipsis),
             subtitle: Text(v.info, maxLines: 1, overflow: TextOverflow.ellipsis),
             trailing: PopupMenuButton<String>(
-              onSelected: (k) => k == 'sub'
+              onSelected: (k) => k == 'cola'
+                  ? (cola..add(v)).length
+                  : k == 'sub'
                   ? _toggleSub(v)
                   : k == 'pl'
                       ? _addToList(v)
                       : _toggle(k, v),
               itemBuilder: (_) => [
+                const PopupMenuItem(value: 'cola', child: Text('Añadir a la cola')),
                 PopupMenuItem(
                     value: 'sub',
                     child: Text(subs.containsKey(v.channel) ? 'Anular suscripción' : 'Suscribirse')),
