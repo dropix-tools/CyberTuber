@@ -15,6 +15,7 @@
 - Búsqueda y reproducción
 - Autoplay, cola, repetir y velocidad
 - Temporizador de apagado
+- Mini reproductor (desliza el video hacia abajo)
 - Modo solo audio
 - Salto de patrocinios (SponsorBlock)
 - Suscripciones, listas e historial

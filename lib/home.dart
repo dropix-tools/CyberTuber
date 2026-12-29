@@ -26,6 +26,8 @@ class _HomeScreenState extends State<HomeScreen> {
   final yt = YoutubeExplode();
   final search = TextEditingController();
   int tab = 0, chip = 0;
+  ValueNotifier<V>? current;
+  bool mini = false;
   bool loading = false;
   String? error;
   List<V> feed = [], shorts = [];
@@ -141,22 +143,40 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _play(V v) async {
-    await _seen(v);
-    if (!mounted) return;
-    await Navigator.push(context, MaterialPageRoute(builder: (_) => PlayerScreen(
-          video: v,
-          isOn: (k, x) => k == 'sub'
-              ? subs.containsKey(x.channel)
-              : lists[k]!.any((e) => e.id == x.id),
-          toggle: (k, x) => k == 'sub'
-              ? _toggleSub(x)
-              : k == 'pl'
-                  ? _addToList(x)
-                  : _toggle(k, x),
-          seen: _seen,
-        )));
-    if (mounted) setState(() {});
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (current == null) {
+      await _seen(v);
+      if (!mounted) return;
+      setState(() {
+        current = ValueNotifier(v);
+        mini = false;
+      });
+    } else {
+      setState(() => mini = false);
+      current!.value = V.json(v.toJson()); // objeto nuevo: siempre avisa
+    }
   }
+
+  Widget _player() => PlayerScreen(
+        request: current!,
+        mini: mini,
+        onMini: () => setState(() => mini = true),
+        onExpand: () {
+          FocusManager.instance.primaryFocus?.unfocus();
+          setState(() => mini = false);
+        },
+        onClose: () => setState(() => current = null),
+        isOn: (k, x) => k == 'sub'
+            ? subs.containsKey(x.channel)
+            : lists[k]!.any((e) => e.id == x.id),
+        toggle: (k, x) => k == 'sub'
+            ? _toggleSub(x)
+            : k == 'pl'
+                ? _addToList(x)
+                : _toggle(k, x),
+        seen: _seen,
+      );
 
   void _msg(String t) {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
@@ -417,7 +437,26 @@ class _HomeScreenState extends State<HomeScreen> {
       ]);
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PopScope(
+        canPop: current == null || mini,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) setState(() => mini = true);
+        },
+        child: Stack(children: [
+          _page(context),
+          if (current != null)
+            Positioned(
+              key: const ValueKey('player'),
+              left: 0,
+              right: 0,
+              top: mini ? null : 0,
+              bottom: mini ? 80 + MediaQuery.paddingOf(context).bottom : 0,
+              child: _player(),
+            ),
+        ]),
+      );
+
+  Widget _page(BuildContext context) {
     final body = [_homeTab, () => _list(shorts), _mine, _vault][tab];
     return Scaffold(
       appBar: AppBar(

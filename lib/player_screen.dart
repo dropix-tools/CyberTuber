@@ -19,8 +19,15 @@ final List<V> cola = [];
 
 class PlayerScreen extends StatefulWidget {
   const PlayerScreen(
-      {super.key, required this.video, required this.isOn, required this.toggle, required this.seen});
-  final V video;
+      {super.key,
+      required this.request,
+      required this.mini,
+      required this.onMini,
+      required this.onExpand,
+      required this.onClose, required this.isOn, required this.toggle, required this.seen});
+  final ValueNotifier<V> request;
+  final bool mini;
+  final VoidCallback onMini, onExpand, onClose;
   final bool Function(String, V) isOn;
   final Future<void> Function(String, V) toggle;
   final Future<void> Function(V) seen;
@@ -43,7 +50,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   List<Comment> comments = [];
   List<V> related = [];
   bool showControls = false;
-  late V video = widget.video;
+  late V video = widget.request.value;
   int gen = 0;
   bool autoplay = true, repeat = false, stopAtEnd = false;
   double speed = 1;
@@ -58,6 +65,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     endSub = player.stream.completed.listen((end) {
       if (end) _ended();
     });
+    widget.request.addListener(_requested);
     played.add(video.id.value);
     bg?.attach(player, video);
     _load();
@@ -67,6 +75,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   @override
   void dispose() {
+    widget.request.removeListener(_requested);
     positionSub?.cancel();
     endSub?.cancel();
     sleep?.cancel();
@@ -92,6 +101,42 @@ class _PlayerScreenState extends State<PlayerScreen> {
     await player.setAudioTrack(AudioTrack.uri(m.audioOnly.withHighestBitrate().url.toString()));
     await player.play();
   }
+
+  void _requested() => _change(widget.request.value);
+
+  Widget _miniBar() => Material(
+        color: kCard,
+        elevation: 8,
+        child: InkWell(
+          onTap: widget.onExpand,
+          child: SizedBox(
+            height: 72,
+            child: Row(children: [
+              SizedBox(
+                width: 128,
+                height: 72,
+                child: audioOnly
+                    ? const Icon(Icons.headphones, color: kGreen)
+                    : mkv.Video(
+                        controller: controller,
+                        controls: mkv.NoVideoControls,
+                        pauseUponEnteringBackgroundMode: false),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                  child: Text(status.isEmpty ? video.title : status,
+                      maxLines: 2, overflow: TextOverflow.ellipsis)),
+              StreamBuilder<bool>(
+                stream: player.stream.playing,
+                builder: (_, s) => IconButton(
+                    icon: Icon(s.data ?? player.state.playing ? Icons.pause : Icons.play_arrow),
+                    onPressed: player.playOrPause),
+              ),
+              IconButton(icon: const Icon(Icons.close), onPressed: widget.onClose),
+            ]),
+          ),
+        ),
+      );
 
   Future<void> _change(V v) async {
     final g = ++gen;
@@ -206,7 +251,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
         YoutubeApiClient.androidSdkless,
         YoutubeApiClient.ios,
         YoutubeApiClient.tv,
+        YoutubeApiClient.android,
+        YoutubeApiClient.mweb,
       ].map((c) => yt.videos.streams.getManifest(id, ytClients: [c]).timeout(limit)).toList();
+      // Plan B contra el error 403: pedir sin pasar por la pagina web.
+      for (final c in [YoutubeApiClient.androidVr, YoutubeApiClient.ios]) {
+        requests.add(yt.videos.streams
+            .getManifest(id, ytClients: [c], requireWatchPage: false)
+            .timeout(limit));
+      }
       final answers =
           Stream<StreamManifest>.fromFutures(requests).handleError((Object e) => last = e);
       await for (final m in answers) {
@@ -419,6 +472,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Widget _video() => AspectRatio(
         aspectRatio: 16 / 9,
         child: GestureDetector(
+          onVerticalDragEnd: (d) {
+            if ((d.primaryVelocity ?? 0) > 200) widget.onMini();
+          },
           onTap: () {
             if (status.startsWith('No se pudo')) {
               _load();
@@ -486,6 +542,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.mini) return _miniBar();
     final v = video;
     final canSave = manifest != null && progress == null;
     final subbed = widget.isOn('sub', v);
@@ -494,7 +551,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
     return Scaffold(
       body: SafeArea(
         child: Column(children: [
-          _video(),
+          Stack(children: [
+            _video(),
+            Positioned(
+                left: 0,
+                top: 0,
+                child: IconButton(
+                    icon: const Icon(Icons.keyboard_arrow_down), onPressed: widget.onMini)),
+          ]),
           _bar(),
           if (progress != null) LinearProgressIndicator(value: progress),
           Expanded(
