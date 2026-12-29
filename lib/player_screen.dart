@@ -233,6 +233,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final id = video.id;
     final g = gen;
     Object? last;
+    Object? motor;
     if (mounted) setState(() => status = 'Cargando...');
     if (video.live) {
       try {
@@ -246,6 +247,34 @@ class _PlayerScreenState extends State<PlayerScreen> {
       }
     } else {
       // Se piden los 4 clientes a la vez y se usa el primero que responda bien.
+      if (Platform.isAndroid) {
+        try {
+          final r = await const MethodChannel('cybertuber/motor')
+              .invokeMapMethod<String, String>('streams', {'id': id.value})
+              .timeout(limit);
+          if (!mounted || g != gen) return;
+          final muxed = r?['muxed'];
+          if (muxed != null) {
+            await player.open(Media(muxed));
+          } else {
+            await player.open(Media(r!['video']!), play: false);
+            await player.setAudioTrack(AudioTrack.uri(r['audio']!));
+            await player.play();
+          }
+          await player.setRate(speed);
+          if (!mounted || g != gen) return;
+          setState(() => status = '');
+          // Para los botones de calidad y descarga, si el motor anterior responde.
+          yt.videos.streams.getManifest(id).then((m) {
+            if (mounted && g == gen) setState(() => manifest = m);
+          }).catchError((Object e) {
+            debugPrint('Descargas: $e');
+          });
+          return;
+        } catch (e) {
+          motor = e;
+        }
+      }
       // De uno en uno cada 3 s: si el primero responde, no se piden los demas.
       final tries = [
         (YoutubeApiClient.androidVr, false),
@@ -281,7 +310,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         }
       }
     }
-    if (mounted && g == gen) setState(() => status = 'No se pudo reproducir. Toca para reintentar.\n$last');
+    if (mounted && g == gen) setState(() => status = 'No se pudo reproducir. Toca para reintentar.\n$last\n${motor ?? ''}');
   }
 
   Future<void> _loadSponsors() async {

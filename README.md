@@ -29,3 +29,7 @@
 ---
 
 <div align="center">Created by dropix tools</div>
+
+## Licencia
+
+GPL-3.0. En Android usa [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor).

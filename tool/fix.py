@@ -21,3 +21,6 @@ new = 'final qty = int.tryParse(parts.first);\n    if (qty == null) return null;
 assert old in s or new in s, 'No se pudo parchear helpers_extension.dart'
 h.write_text(s.replace(old, new), encoding='utf-8')
 print('Fechas corregidas')
+
+if pathlib.Path('android/app').is_dir():
+    exec(open('tool/android_motor.py', encoding='utf-8').read())
