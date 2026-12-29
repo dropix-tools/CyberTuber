@@ -200,20 +200,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
         last = e;
       }
     } else {
-      // Si un cliente de YouTube falla o tarda demasiado, se prueba el siguiente.
-      final clients = [
+      // Se piden los 4 clientes a la vez y se usa el primero que responda bien.
+      final requests = [
         YoutubeApiClient.androidVr,
         YoutubeApiClient.androidSdkless,
         YoutubeApiClient.ios,
         YoutubeApiClient.tv,
-      ];
-      for (var i = 0; i < clients.length; i++) {
+      ].map((c) => yt.videos.streams.getManifest(id, ytClients: [c]).timeout(limit)).toList();
+      final answers =
+          Stream<StreamManifest>.fromFutures(requests).handleError((Object e) => last = e);
+      await for (final m in answers) {
         if (!mounted || g != gen) return;
-        setState(() => status = 'Cargando... (intento ${i + 1} de ${clients.length})');
         try {
-          final m = await yt.videos.streams
-              .getManifest(id, ytClients: [clients[i]]).timeout(limit);
-          if (!mounted || g != gen) return;
           await _openStreams(m);
           if (!mounted || g != gen) return;
           await player.setRate(speed);
