@@ -66,6 +66,7 @@ jobs:
             echo "::warning::Sin DEBUG_KEYSTORE_B64: las actualizaciones no se podran instalar encima."
           fi
       - run: flutter pub get
+      - run: python tool/fix.py
       - name: Compilar APK
         run: |
           ARGS="--dart-define=GH_REPO=${{ github.repository }} --build-number=${{ github.run_number }}"
@@ -97,6 +98,7 @@ jobs:
           head = struct.pack('<HHHBBBBHHII', 0, 1, 1, 192, 192, 0, 0, 1, 32, len(png), 22)
           open('windows/runner/resources/app_icon.ico', 'wb').write(head + png)
       - run: flutter pub get
+      - run: python tool/fix.py
       - name: Compilar Windows
         shell: bash
         run: |

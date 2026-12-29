@@ -48,7 +48,9 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
-  Future<List<V>> _search(String q) async => (await yt.search.search(q)).map(V.from).toList();
+  Future<List<V>> _search(String q) async => (await yt.search.search(q).timeout(const Duration(seconds: 30)))
+      .map(V.from)
+      .toList();
 
   static const chips = {'Todo': 'música y entretenimiento', 'En directo': 'en vivo ahora', 'Juegos': 'gameplay'};
 
@@ -157,7 +159,10 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _select(int i) async {
-    setState(() => tab = i);
+    setState(() {
+      tab = i;
+      error = null;
+    });
     if (i == 1 && shorts.isEmpty) {
       await _run(() async =>
           shorts = (await _search('#shorts')).where((v) => v.secs > 0 && v.secs <= 180).toList());
@@ -187,10 +192,17 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               )));
 
-  Future<List<V>> _subVideos() async => [
-        for (final id in subs.keys)
-          ...await yt.channels.getUploads(ChannelId(id)).take(8).map(V.from).toList()
-      ];
+  Future<List<V>> _subVideos() async {
+    final all = <V>[];
+    for (final id in subs.keys) {
+      try {
+        all.addAll(await yt.channels.getUploads(ChannelId(id)).take(8).map(V.from).toList());
+      } catch (e) {
+        debugPrint('Canal $id: $e'); // un canal que falla no bloquea a los demas
+      }
+    }
+    return all;
+  }
 
   bool _isNewer(String remote, String local) {
     List<int> p(String s) => s

@@ -62,25 +62,64 @@ class _PlayerScreenState extends State<PlayerScreen> {
     super.dispose();
   }
 
-  Future<void> _load() async {
-    try {
-      final id = widget.video.id;
-      if (widget.video.live) {
-        await player.open(Media(await yt.videos.streams.getHttpLiveStreamUrl(id)));
-      } else {
-        StreamManifest? m;
-        try {
-          m = await yt.videos.streams.getManifest(id, ytClients: [YoutubeApiClient.androidVr]);
-        } catch (_) {}
-        if (m == null || m.muxed.isEmpty) m = await yt.videos.streams.getManifest(id);
-        if (!mounted) return;
-        manifest = m;
-        await player.open(Media(m.muxed.withHighestBitrate().url.toString()));
-      }
-      if (mounted) setState(() => status = '');
-    } catch (e) {
-      if (mounted) setState(() => status = 'No se pudo reproducir: $e');
+  Future<void> _openStreams(StreamManifest m, {Duration? start}) async {
+    if (m.muxed.isNotEmpty) {
+      await player.open(Media(m.muxed.withHighestBitrate().url.toString(), start: start));
+      return;
     }
+    final videos = m.videoOnly
+        .where((s) => s.container.name == 'mp4' && s.videoResolution.height <= 720)
+        .toList()
+      ..sort((a, b) => b.videoResolution.height.compareTo(a.videoResolution.height));
+    if (videos.isEmpty || m.audioOnly.isEmpty) throw 'sin formatos compatibles';
+    await player.open(Media(videos.first.url.toString(), start: start), play: false);
+    await player.setAudioTrack(AudioTrack.uri(m.audioOnly.withHighestBitrate().url.toString()));
+    await player.play();
+  }
+
+  Future<void> _load() async {
+    const limit = Duration(seconds: 25);
+    final id = widget.video.id;
+    Object? last;
+    if (mounted) setState(() => status = 'Cargando...');
+    if (widget.video.live) {
+      try {
+        final url = await yt.videos.streams.getHttpLiveStreamUrl(id).timeout(limit);
+        if (!mounted) return;
+        await player.open(Media(url));
+        setState(() => status = '');
+        return;
+      } catch (e) {
+        last = e;
+      }
+    } else {
+      // Si un cliente de YouTube falla o tarda demasiado, se prueba el siguiente.
+      final clients = [
+        YoutubeApiClient.androidVr,
+        YoutubeApiClient.androidSdkless,
+        YoutubeApiClient.ios,
+        YoutubeApiClient.tv,
+      ];
+      for (var i = 0; i < clients.length; i++) {
+        if (!mounted) return;
+        setState(() => status = 'Cargando... (intento ${i + 1} de ${clients.length})');
+        try {
+          final m = await yt.videos.streams
+              .getManifest(id, ytClients: [clients[i]]).timeout(limit);
+          if (!mounted) return;
+          await _openStreams(m);
+          if (!mounted) return;
+          setState(() {
+            manifest = m;
+            status = '';
+          });
+          return;
+        } catch (e) {
+          last = e;
+        }
+      }
+    }
+    if (mounted) setState(() => status = 'No se pudo reproducir. Toca para reintentar.\n$last');
   }
 
   Future<void> _loadSponsors() async {
@@ -177,7 +216,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final pos = player.state.position;
     try {
       if (height == 0) {
-        await player.open(Media(m.muxed.withHighestBitrate().url.toString(), start: pos));
+        await _openStreams(m, start: pos);
       } else {
         final s = m.videoOnly.firstWhere(
             (s) => s.container.name == 'mp4' && s.videoResolution.height == height);
@@ -270,7 +309,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Widget _video() => AspectRatio(
         aspectRatio: 16 / 9,
         child: GestureDetector(
-          onTap: () => setState(() => showControls = !showControls),
+          onTap: () {
+            if (status.startsWith('No se pudo')) {
+              _load();
+            } else {
+              setState(() => showControls = !showControls);
+            }
+          },
           child: Stack(fit: StackFit.expand, children: [
             audioOnly
                 ? const Center(child: Icon(Icons.headphones, size: 64, color: kGreen))
