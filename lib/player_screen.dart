@@ -246,26 +246,29 @@ class _PlayerScreenState extends State<PlayerScreen> {
       }
     } else {
       // Se piden los 4 clientes a la vez y se usa el primero que responda bien.
+      // De uno en uno cada 3 s: si el primero responde, no se piden los demas.
+      final tries = [
+        (YoutubeApiClient.androidVr, false),
+        (YoutubeApiClient.androidSdkless, true),
+        (YoutubeApiClient.ios, false),
+        (YoutubeApiClient.tv, true),
+        (YoutubeApiClient.android, true),
+      ];
       final requests = [
-        YoutubeApiClient.androidVr,
-        YoutubeApiClient.androidSdkless,
-        YoutubeApiClient.ios,
-        YoutubeApiClient.tv,
-        YoutubeApiClient.android,
-        YoutubeApiClient.mweb,
-      ].map((c) => yt.videos.streams.getManifest(id, ytClients: [c]).timeout(limit)).toList();
-      // Plan B contra el error 403: pedir sin pasar por la pagina web.
-      for (final c in [YoutubeApiClient.androidVr, YoutubeApiClient.ios]) {
-        requests.add(yt.videos.streams
-            .getManifest(id, ytClients: [c], requireWatchPage: false)
-            .timeout(limit));
-      }
+        for (var i = 0; i < tries.length; i++)
+          Future<StreamManifest>.delayed(Duration(seconds: i * 3), () {
+            if (!mounted || g != gen || status.isEmpty) throw 'cancelado';
+            return yt.videos.streams
+                .getManifest(id, ytClients: [tries[i].$1], requireWatchPage: tries[i].$2)
+                .timeout(const Duration(seconds: 20));
+          })
+      ];
       final answers =
           Stream<StreamManifest>.fromFutures(requests).handleError((Object e) => last = e);
       await for (final m in answers) {
         if (!mounted || g != gen) return;
         try {
-          await _openStreams(m);
+          await _openStreams(m).timeout(const Duration(seconds: 12));
           if (!mounted || g != gen) return;
           await player.setRate(speed);
           setState(() {
