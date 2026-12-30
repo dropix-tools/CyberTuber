@@ -431,16 +431,32 @@ class _PlayerScreenState extends State<PlayerScreen> {
     ..sort((a, b) => b.compareTo(a));
 
   Future<void> _fullscreen() async {
-    await SystemChrome.setPreferredOrientations(
-        [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+    final tall = (player.state.height ?? 0) > (player.state.width ?? 0);
+    var fill = false;
+    await SystemChrome.setPreferredOrientations(tall
+        ? [DeviceOrientation.portraitUp]
+        : [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     if (!mounted) return;
     await Navigator.push(
         context,
         MaterialPageRoute(
-            builder: (_) => Scaffold(
-                body: mkv.Video(
-                    controller: controller, pauseUponEnteringBackgroundMode: false))));
+            builder: (_) => StatefulBuilder(
+                builder: (_, redraw) => Scaffold(
+                        body: Stack(children: [
+                      mkv.Video(
+                          key: ValueKey(fill),
+                          controller: controller,
+                          fit: fill ? BoxFit.cover : BoxFit.contain,
+                          pauseUponEnteringBackgroundMode: false),
+                      Positioned(
+                          top: 12,
+                          right: 12,
+                          child: IconButton(
+                              icon: Icon(fill ? Icons.zoom_in_map : Icons.zoom_out_map,
+                                  color: Colors.white),
+                              onPressed: () => redraw(() => fill = !fill))),
+                    ])))));
     await SystemChrome.setPreferredOrientations([]);
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   }

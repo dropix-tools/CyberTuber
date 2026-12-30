@@ -15,6 +15,7 @@ import 'package:media_kit_video/media_kit_video.dart' as mkv;
 
 import 'main.dart';
 import 'player_screen.dart';
+import 'shorts.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -322,7 +323,12 @@ class _HomeScreenState extends State<HomeScreen> {
       );
 
   Widget _card(V v) => InkWell(
-        onTap: () => _play(v),
+        onTap: () => tab == 1 && shorts.contains(v)
+            ? Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => ShortsScreen(list: shorts, start: shorts.indexOf(v))))
+            : _play(v),
         child: Column(children: [
           _thumb(v),
           ListTile(
