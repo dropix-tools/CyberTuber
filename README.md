@@ -33,3 +33,5 @@
 ## Licencia
 
 GPL-3.0. En Android usa [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor).
+ ## Aviso
+Algunos videos pueden no reproducirse porque YouTube los bloquea o no los permite en apps no oficiales.
