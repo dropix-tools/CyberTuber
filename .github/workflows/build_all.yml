@@ -55,6 +55,7 @@ jobs:
           s = s.replace('</application>', extra + '</application>')
           open(p, 'w').write(s)
           PY
+      - run: python3 tool/android_motor.py
       - name: Firma estable (necesaria para auto-actualizar)
         env:
           KS: ${{ secrets.DEBUG_KEYSTORE_B64 }}
