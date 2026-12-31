@@ -52,9 +52,18 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
-  Future<List<V>> _search(String q) async => (await yt.search.search(q).timeout(const Duration(seconds: 30)))
-      .map(V.from)
-      .toList();
+  Future<List<V>> _search(String q) => _tries(q, 3);
+
+  Future<List<V>> _tries(String q, int left) async {
+    try {
+      final r = await yt.search.search(q).timeout(const Duration(seconds: 20));
+      return r.map(V.from).toList();
+    } catch (e) {
+      if (left <= 1) rethrow;
+      await Future.delayed(const Duration(seconds: 2));
+      return _tries(q, left - 1);
+    }
+  }
 
   static const chips = {'Todo': 'música y entretenimiento', 'En directo': 'en vivo ahora', 'Juegos': 'gameplay'};
 
@@ -71,7 +80,7 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       await task();
     } catch (e) {
-      error = 'ERROR: $e';
+      error = 'No se pudo cargar. Revisa tu internet y vuelve a intentar.';
     }
     if (mounted) setState(() => loading = false);
   }
