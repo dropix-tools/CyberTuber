@@ -15,6 +15,7 @@ import 'package:media_kit_video/media_kit_video.dart' as mkv;
 
 import 'main.dart';
 import 'player_screen.dart';
+import 'search.dart';
 import 'shorts.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -331,7 +332,9 @@ class _HomeScreenState extends State<HomeScreen> {
                         list: shorts,
                         start: shorts.indexOf(v),
                         isOn: (k, s) => lists[k]!.any((e) => e.id == s.id),
-                        toggle: _toggle)))
+                        toggle: _toggle,
+                        isSub: (s) => subs.containsKey(s.channel),
+                        toggleSub: _toggleSub)))
             : _play(v),
         child: Column(children: [
           _thumb(v),
@@ -501,9 +504,13 @@ class _HomeScreenState extends State<HomeScreen> {
               border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
             ),
-            onSubmitted: (q) {
-              if (q.trim().isEmpty) return;
-              _open(q.trim(), _search(q.trim()));
+            readOnly: true,
+            onTap: () async {
+              final q = await Navigator.push<String>(context,
+                  MaterialPageRoute(builder: (_) => SearchPage(initial: search.text)));
+              if (q == null || !mounted) return;
+              search.text = q;
+              _open(q, _search(q));
             },
           ),
         ),

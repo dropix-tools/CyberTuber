@@ -14,7 +14,11 @@ class ShortsScreen extends StatefulWidget {
       required this.list,
       required this.start,
       required this.isOn,
-      required this.toggle});
+      required this.toggle,
+      required this.isSub,
+      required this.toggleSub});
+  final bool Function(V) isSub;
+  final Future<void> Function(V) toggleSub;
   final List<V> list;
   final bool Function(String, V) isOn;
   final Future<void> Function(String, V) toggle;
@@ -26,10 +30,33 @@ class ShortsScreen extends StatefulWidget {
 class _ShortsScreenState extends State<ShortsScreen> {
   late final pages = PageController(initialPage: widget.start);
   late int index = widget.start;
+  late final list = [...widget.list];
+  final yt = YoutubeExplode();
+  VideoSearchList? page;
+  bool loading = false;
+
+  // Carga mas shorts antes de llegar al final, para que no se acaben.
+  Future<void> _more() async {
+    if (loading || index < list.length - 4) return;
+    loading = true;
+    try {
+      page = page == null ? await yt.search.search('#shorts') : await page!.nextPage();
+      final seen = list.map((v) => v.id.value).toSet();
+      final fresh = (page ?? <Video>[])
+          .map(V.from)
+          .where((v) => v.secs > 0 && v.secs <= 180 && seen.add(v.id.value))
+          .toList();
+      if (mounted) setState(() => list.addAll(fresh));
+    } catch (e) {
+      debugPrint('Mas shorts: $e');
+    }
+    loading = false;
+  }
 
   @override
   void initState() {
     super.initState();
+    _more();
     bg?.player?.pause();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   }
@@ -38,6 +65,7 @@ class _ShortsScreenState extends State<ShortsScreen> {
   void dispose() {
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     pages.dispose();
+    yt.close();
     super.dispose();
   }
 
@@ -48,11 +76,16 @@ class _ShortsScreenState extends State<ShortsScreen> {
           PageView.builder(
             controller: pages,
             scrollDirection: Axis.vertical,
-            onPageChanged: (i) => setState(() => index = i),
-            itemCount: widget.list.length,
+            onPageChanged: (i) {
+              setState(() => index = i);
+              _more();
+            },
+            itemCount: list.length,
             itemBuilder: (_, i) => _Short(
-                key: ValueKey(widget.list[i].id.value),
-                video: widget.list[i],
+                key: ValueKey(list[i].id.value),
+                video: list[i],
+                isSub: widget.isSub,
+                toggleSub: widget.toggleSub,
                 active: i == index,
                 isOn: widget.isOn,
                 toggle: widget.toggle),
@@ -68,7 +101,11 @@ class _Short extends StatefulWidget {
       required this.video,
       required this.active,
       required this.isOn,
-      required this.toggle});
+      required this.toggle,
+      required this.isSub,
+      required this.toggleSub});
+  final bool Function(V) isSub;
+  final Future<void> Function(V) toggleSub;
   final V video;
   final bool Function(String, V) isOn;
   final Future<void> Function(String, V) toggle;
@@ -209,11 +246,45 @@ class _ShortState extends State<_Short> {
             left: 16,
             right: 96,
             bottom: 24,
-            child: Text('${widget.video.author}\n${widget.video.title}',
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white, shadows: [Shadow(blurRadius: 6)])),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Flexible(
+                    child: Text(widget.video.author,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            shadows: [Shadow(blurRadius: 6)]))),
+                const SizedBox(width: 10),
+                FilledButton(
+                    onPressed: () async {
+                      await widget.toggleSub(widget.video);
+                      if (mounted) setState(() {});
+                    },
+                    child: Text(widget.isSub(widget.video) ? 'Suscrito' : 'Suscribirse')),
+              ]),
+              Text(widget.video.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, shadows: [Shadow(blurRadius: 6)])),
+            ]),
           ),
+          if (ready)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: StreamBuilder<Duration>(
+                stream: player.stream.position,
+                builder: (_, s) => LinearProgressIndicator(
+                    minHeight: 3,
+                    value: player.state.duration.inMilliseconds == 0
+                        ? 0
+                        : (s.data ?? Duration.zero).inMilliseconds /
+                            player.state.duration.inMilliseconds),
+              ),
+            ),
         ]),
       );
 }
