@@ -9,8 +9,15 @@ import 'main.dart';
 
 /// Shorts a pantalla completa: se desliza hacia arriba para pasar al siguiente.
 class ShortsScreen extends StatefulWidget {
-  const ShortsScreen({super.key, required this.list, required this.start});
+  const ShortsScreen(
+      {super.key,
+      required this.list,
+      required this.start,
+      required this.isOn,
+      required this.toggle});
   final List<V> list;
+  final bool Function(String, V) isOn;
+  final Future<void> Function(String, V) toggle;
   final int start;
   @override
   State<ShortsScreen> createState() => _ShortsScreenState();
@@ -44,7 +51,11 @@ class _ShortsScreenState extends State<ShortsScreen> {
             onPageChanged: (i) => setState(() => index = i),
             itemCount: widget.list.length,
             itemBuilder: (_, i) => _Short(
-                key: ValueKey(widget.list[i].id.value), video: widget.list[i], active: i == index),
+                key: ValueKey(widget.list[i].id.value),
+                video: widget.list[i],
+                active: i == index,
+                isOn: widget.isOn,
+                toggle: widget.toggle),
           ),
           const SafeArea(child: BackButton(color: Colors.white)),
         ]),
@@ -52,8 +63,15 @@ class _ShortsScreenState extends State<ShortsScreen> {
 }
 
 class _Short extends StatefulWidget {
-  const _Short({super.key, required this.video, required this.active});
+  const _Short(
+      {super.key,
+      required this.video,
+      required this.active,
+      required this.isOn,
+      required this.toggle});
   final V video;
+  final bool Function(String, V) isOn;
+  final Future<void> Function(String, V) toggle;
   final bool active;
   @override
   State<_Short> createState() => _ShortState();
@@ -122,6 +140,42 @@ class _ShortState extends State<_Short> {
     }
   }
 
+  Future<List<String>> _getComments() async {
+    final video = await yt.videos.get(widget.video.id);
+    final list = await yt.videos.commentsClient.getComments(video);
+    return [for (final c in list ?? []) '${c.author}\n${c.text}'];
+  }
+
+  void _comments() {
+    final future = _getComments();
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: kCard,
+      builder: (_) => FutureBuilder<List<String>>(
+        future: future,
+        builder: (_, s) {
+          if (s.hasError) return const Center(child: Text('No se pudieron cargar'));
+          if (!s.hasData) return const Center(child: CircularProgressIndicator());
+          if (s.data!.isEmpty) return const Center(child: Text('Sin comentarios'));
+          return ListView(children: [for (final t in s.data!) ListTile(title: Text(t))]);
+        },
+      ),
+    );
+  }
+
+  Widget _button(IconData icon, String label, VoidCallback onTap) => Column(children: [
+        IconButton(iconSize: 32, color: Colors.white, icon: Icon(icon), onPressed: onTap),
+        Text(label,
+            style: const TextStyle(
+                color: Colors.white, fontSize: 12, shadows: [Shadow(blurRadius: 6)])),
+        const SizedBox(height: 8),
+      ]);
+
+  Future<void> _toggle(String key) async {
+    await widget.toggle(key, widget.video);
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) => GestureDetector(
         onTap: player.playOrPause,
@@ -131,8 +185,29 @@ class _ShortState extends State<_Short> {
           else
             Center(child: error == null ? const CircularProgressIndicator() : Text(error!)),
           Positioned(
+            right: 8,
+            bottom: 100,
+            child: Column(children: [
+              _button(
+                  widget.isOn('liked', widget.video) ? Icons.favorite : Icons.favorite_border,
+                  'Me gusta',
+                  () => _toggle('liked')),
+              _button(Icons.comment_outlined, 'Comentarios', _comments),
+              _button(
+                  widget.isOn('later', widget.video) ? Icons.bookmark : Icons.bookmark_border,
+                  'Guardar',
+                  () => _toggle('later')),
+              _button(Icons.share, 'Compartir', () {
+                Clipboard.setData(
+                    ClipboardData(text: 'https://youtu.be/${widget.video.id.value}'));
+                ScaffoldMessenger.of(context)
+                    .showSnackBar(const SnackBar(content: Text('Enlace copiado')));
+              }),
+            ]),
+          ),
+          Positioned(
             left: 16,
-            right: 16,
+            right: 96,
             bottom: 24,
             child: Text('${widget.video.author}\n${widget.video.title}',
                 maxLines: 3,

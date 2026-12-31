@@ -327,7 +327,11 @@ class _HomeScreenState extends State<HomeScreen> {
             ? Navigator.push(
                 context,
                 MaterialPageRoute(
-                    builder: (_) => ShortsScreen(list: shorts, start: shorts.indexOf(v))))
+                    builder: (_) => ShortsScreen(
+                        list: shorts,
+                        start: shorts.indexOf(v),
+                        isOn: (k, s) => lists[k]!.any((e) => e.id == s.id),
+                        toggle: _toggle)))
             : _play(v),
         child: Column(children: [
           _thumb(v),

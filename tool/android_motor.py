@@ -73,7 +73,7 @@ android {
     buildTypes { getByName("release") { proguardFiles("proguard-rules.pro") } }
 }
 dependencies {
-    implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.2")
+    implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.3")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
 }
 ''')
