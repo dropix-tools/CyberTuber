@@ -51,7 +51,8 @@ class MainActivity : AudioServiceActivity() {
                         info.videoOnlyStreams
                             .filter { it.isUrl && it.format == MediaFormat.MPEG_4 && height(it.getResolution()) <= 720 }
                             .maxByOrNull { height(it.getResolution()) }?.let { out["video"] = it.content }
-                        info.audioStreams.filter { it.isUrl }.maxByOrNull { it.averageBitrate }
+                        info.audioStreams.filter { it.isUrl }
+                            .maxWithOrNull(compareBy({ it.format == MediaFormat.M4A }, { it.averageBitrate }))
                             ?.let { out["audio"] = it.content }
                         runOnUiThread { result.success(out) }
                     } catch (e: Throwable) {

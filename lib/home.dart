@@ -364,7 +364,7 @@ class _HomeScreenState extends State<HomeScreen> {
       );
 
   Widget _list(List<V> l) => l.isEmpty
-      ? const Center(child: Text('No hay videos todavía'))
+      ? Center(child: loading ? const CircularProgressIndicator() : const SizedBox.shrink())
       : ListView.builder(itemCount: l.length, itemBuilder: (_, i) => _card(l[i]));
 
   Widget _homeTab() => Column(children: [

@@ -352,9 +352,47 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (mounted) setState(() => audioOnly = value);
   }
 
+  // Direccion directa que entrega el motor de Android (null si no puede).
+  Future<String?> _motorUrl(bool audio) async {
+    if (!Platform.isAndroid) return null;
+    try {
+      final r = await const MethodChannel('cybertuber/motor')
+          .invokeMapMethod<String, String>('streams', {'id': video.id.value})
+          .timeout(const Duration(seconds: 25));
+      return r?[audio ? 'audio' : 'muxed'];
+    } catch (e) {
+      debugPrint('Motor descarga: $e');
+      return null;
+    }
+  }
+
+  // Se baja por trozos: YouTube frena o corta las descargas pedidas de una sola vez.
+  Stream<(List<int>, int)> _chunks(String url) async* {
+    const size = 1024 * 1024;
+    final client = http.Client();
+    try {
+      var start = 0;
+      var total = 1;
+      while (start < total) {
+        final req = http.Request('GET', Uri.parse(url))
+          ..headers['Range'] = 'bytes=$start-${start + size - 1}';
+        final res = await client.send(req).timeout(const Duration(seconds: 30));
+        if (res.statusCode != 206 && res.statusCode != 200) throw 'HTTP ${res.statusCode}';
+        final range = res.headers['content-range'];
+        total = range != null ? int.parse(range.split('/').last) : res.contentLength!;
+        await for (final part in res.stream.timeout(const Duration(seconds: 30))) {
+          start += part.length;
+          yield (part, total);
+        }
+      }
+    } finally {
+      client.close();
+    }
+  }
+
   Future<void> _save({required bool audio}) async {
+    if (progress != null) return;
     final m = manifest;
-    if (m == null || progress != null) return;
     setState(() => progress = 0);
     final name = video.title;
     IOSink? sink;
@@ -362,14 +400,22 @@ class _PlayerScreenState extends State<PlayerScreen> {
     try {
       // En Android 11+ no hace falta permiso para crear archivos en Descargas.
       if (Platform.isAndroid) await Permission.storage.request();
-      final StreamInfo info;
-      if (audio) {
-        final m4a = m.audioOnly.where((s) => s.container.name == 'mp4');
-        info = (m4a.isNotEmpty ? m4a : m.audioOnly).withHighestBitrate();
+      final url = await _motorUrl(audio);
+      final Stream<(List<int>, int)> data;
+      final String ext;
+      if (url != null) {
+        data = _chunks(url);
+        final mime = Uri.parse(url).queryParameters['mime'] ?? '';
+        ext = !audio ? 'mp4' : (mime.contains('webm') ? 'webm' : 'm4a');
       } else {
-        info = m.muxed.where((s) => s.container.name == 'mp4').withHighestBitrate();
+        if (m == null) throw 'este video no permite la descarga';
+        final m4a = m.audioOnly.where((s) => s.container.name == 'mp4');
+        final StreamInfo info = audio
+            ? (m4a.isNotEmpty ? m4a : m.audioOnly).withHighestBitrate()
+            : m.muxed.where((s) => s.container.name == 'mp4').withHighestBitrate();
+        ext = audio ? (info.container.name == 'mp4' ? 'm4a' : info.container.name) : 'mp4';
+        data = yt.videos.streams.get(info).map((c) => (c, info.size.totalBytes));
       }
-      final ext = audio ? (info.container.name == 'mp4' ? 'm4a' : info.container.name) : 'mp4';
       var title = name.replaceAll(RegExp(r'[\\/:*?"<>|\n]'), '_').trim();
       if (title.length > 50) title = title.substring(0, 50);
       final dir = await downloadsDir();
@@ -378,10 +424,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
       sink = file.openWrite();
       var received = 0;
       var percent = 0;
-      await for (final chunk in yt.videos.streams.get(info)) {
+      await for (final (chunk, total) in data) {
         sink.add(chunk);
         received += chunk.length;
-        final p = received * 100 ~/ info.size.totalBytes;
+        final p = received * 100 ~/ total;
         if (p != percent && mounted) setState(() => progress = (percent = p) / 100);
       }
       await sink.close();
@@ -592,7 +638,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Widget build(BuildContext context) {
     if (widget.mini) return _miniBar();
     final v = video;
-    final canSave = manifest != null && progress == null;
+    final canSave = (Platform.isAndroid || manifest != null) && progress == null;
     final subbed = widget.isOn('sub', v);
     final likes = details?.engagement.likeCount;
     final subsCount = channel?.subscribersCount;
