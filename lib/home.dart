@@ -335,6 +335,17 @@ class _HomeScreenState extends State<HomeScreen> {
         ]),
       );
 
+  Widget _shortsTab() => shorts.isEmpty
+      ? const Center(child: CircularProgressIndicator())
+      : ShortsScreen(
+          list: shorts,
+          start: 0,
+          visible: current == null || mini,
+          isOn: (k, s) => lists[k]!.any((e) => e.id == s.id),
+          toggle: _toggle,
+          isSub: (s) => subs.containsKey(s.channel),
+          toggleSub: _toggleSub);
+
   Widget _card(V v) => InkWell(
         onTap: () => tab == 1 && shorts.contains(v)
             ? Navigator.push(
@@ -491,7 +502,7 @@ class _HomeScreenState extends State<HomeScreen> {
       );
 
   Widget _page(BuildContext context) {
-    final body = [_homeTab, () => _list(shorts), _mine, _vault][tab];
+    final body = [_homeTab, _shortsTab, _mine, _vault][tab];
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 12,

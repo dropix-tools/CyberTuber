@@ -17,7 +17,9 @@ class ShortsScreen extends StatefulWidget {
       required this.isOn,
       required this.toggle,
       required this.isSub,
-      required this.toggleSub});
+      required this.toggleSub,
+      this.visible = true});
+  final bool visible;
   final bool Function(V) isSub;
   final Future<void> Function(V) toggleSub;
   final List<V> list;
@@ -60,12 +62,10 @@ class _ShortsScreenState extends State<ShortsScreen> {
     _more();
     Rewards.mark('shorts');
     bg?.player?.pause();
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   }
 
   @override
   void dispose() {
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     pages.dispose();
     yt.close();
     super.dispose();
@@ -77,6 +77,7 @@ class _ShortsScreenState extends State<ShortsScreen> {
         body: Stack(children: [
           PageView.builder(
             controller: pages,
+            allowImplicitScrolling: true, // deja listo el siguiente
             scrollDirection: Axis.vertical,
             onPageChanged: (i) {
               setState(() => index = i);
@@ -88,11 +89,19 @@ class _ShortsScreenState extends State<ShortsScreen> {
                 video: list[i],
                 isSub: widget.isSub,
                 toggleSub: widget.toggleSub,
-                active: i == index,
+                active: i == index && widget.visible && (ModalRoute.of(context)?.isCurrent ?? true),
                 isOn: widget.isOn,
                 toggle: widget.toggle),
           ),
-          const SafeArea(child: BackButton(color: Colors.white)),
+          const SafeArea(
+              child: Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text('Shorts',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 22,
+                          fontWeight: FontWeight.bold,
+                          shadows: [Shadow(blurRadius: 6)])))),
         ]),
       );
 }
@@ -218,6 +227,9 @@ class _ShortState extends State<_Short> {
   @override
   Widget build(BuildContext context) => GestureDetector(
         onTap: player.playOrPause,
+        onDoubleTap: () {
+          if (!widget.isOn('liked', widget.video)) _toggle('liked');
+        },
         child: Stack(fit: StackFit.expand, children: [
           if (ready)
             mkv.Video(controller: controller, controls: mkv.NoVideoControls, fit: BoxFit.cover)
@@ -228,7 +240,7 @@ class _ShortState extends State<_Short> {
             bottom: 100,
             child: Column(children: [
               _button(
-                  widget.isOn('liked', widget.video) ? Icons.favorite : Icons.favorite_border,
+                  widget.isOn('liked', widget.video) ? Icons.thumb_up : Icons.thumb_up_outlined,
                   'Me gusta',
                   () => _toggle('liked')),
               _button(Icons.comment_outlined, 'Comentarios', _comments),
@@ -250,6 +262,12 @@ class _ShortState extends State<_Short> {
             bottom: 24,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
+                CircleAvatar(
+                    radius: 18,
+                    backgroundColor: kGreen,
+                    child: Text(widget.video.author.characters.take(1).toString().toUpperCase(),
+                        style: const TextStyle(color: Colors.black))),
+                const SizedBox(width: 8),
                 Flexible(
                     child: Text(widget.video.author,
                         maxLines: 1,

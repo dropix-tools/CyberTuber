@@ -21,6 +21,8 @@
 - Suscripciones, listas e historial
 - Descarga de video y audio
 
+- Shorts a pantalla completa: desliza, doble toque para me gusta
+
 ## Instalación
 
 - **Android:** descarga el APK e instálalo.
