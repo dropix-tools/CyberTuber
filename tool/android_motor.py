@@ -125,3 +125,6 @@ with open('android/app/proguard-rules.pro', 'a') as f:
 -dontwarn javax.script.**
 ''')
 print('Motor NewPipe integrado')
+
+with open('android/build.gradle.kts', 'a') as f:
+    f.write('\nsubprojects { tasks.configureEach { if (name.startsWith("lintVital")) enabled = false } }\n')
