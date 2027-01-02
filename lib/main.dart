@@ -15,10 +15,10 @@ import 'package:media_kit_video/media_kit_video.dart' as mkv;
 
 import 'splash.dart';
 
-const kBg = Color(0xFF000000);
-const kCard = Color(0xFF1C1C1E);
-const kGreen = Color(0xFF00D95A);
-const kCyan = Color(0xFF00F3FF);
+const kBg = Color(0xFF0A0E14);
+const kCard = Color(0xFF131A24);
+const kGreen = Color(0xFF00FF88);
+const kCyan = Color(0xFF00E5FF);
 const kFirma = '[ CREATED BY DROPIX TOOLS // CYBERTUBER ]';
 const kRepo = String.fromEnvironment('GH_REPO', defaultValue: 'USUARIO/CyberTuber');
 
@@ -112,6 +112,7 @@ Future<void> main() async {
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       brightness: Brightness.dark,
+      fontFamily: 'monospace',
       scaffoldBackgroundColor: kBg,
       colorScheme: const ColorScheme.dark(primary: kGreen, secondary: kCyan, surface: kCard),
       appBarTheme: const AppBarTheme(backgroundColor: kBg, foregroundColor: kGreen),

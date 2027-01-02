@@ -15,6 +15,7 @@ import 'package:media_kit_video/media_kit_video.dart' as mkv;
 
 import 'main.dart';
 import 'player_screen.dart';
+import 'donate.dart';
 import 'search.dart';
 import 'shorts.dart';
 
@@ -390,21 +391,6 @@ class _HomeScreenState extends State<HomeScreen> {
         Expanded(child: _list(feed)),
       ]);
 
-  void _donate() => showDialog(
-      context: context,
-      builder: (c) => AlertDialog(
-            title: const Text('Donar USDT'),
-            content: const SelectableText('Envía lo que quieras, solo por TRON (TRC20):\n\nTV6j86CBgQxKDd56FzVEtu55dK9XMDP92o'),
-            actions: [
-              TextButton(
-                  onPressed: () {
-                    Clipboard.setData(const ClipboardData(text: 'TV6j86CBgQxKDd56FzVEtu55dK9XMDP92o'));
-                    Navigator.pop(c);
-                  },
-                  child: const Text('COPIAR'))
-            ],
-          ));
-
   Widget _mine() {
     Widget tile(IconData icon, String t, Future<List<V>> Function() items) => _box(
           onTap: () => _open(t, items()),
@@ -415,7 +401,8 @@ class _HomeScreenState extends State<HomeScreen> {
           ]),
         );
     return ListView(padding: const EdgeInsets.all(12), children: [
-      OutlinedButton(onPressed: _donate, child: const Text('Donar a Dropix Tools')),
+      OutlinedButton(onPressed: () =>
+              Navigator.push(context, MaterialPageRoute(builder: (_) => const DonatePage())), child: const Text('Donar a Dropix Tools')),
       const Text('Vistos recientemente', style: TextStyle(fontWeight: FontWeight.bold)),
       SizedBox(
         height: 160,
