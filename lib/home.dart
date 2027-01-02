@@ -16,6 +16,8 @@ import 'package:media_kit_video/media_kit_video.dart' as mkv;
 import 'main.dart';
 import 'player_screen.dart';
 import 'donate.dart';
+import 'plans.dart';
+import 'rewards.dart';
 import 'search.dart';
 import 'shorts.dart';
 
@@ -403,6 +405,13 @@ class _HomeScreenState extends State<HomeScreen> {
     return ListView(padding: const EdgeInsets.all(12), children: [
       OutlinedButton(onPressed: () =>
               Navigator.push(context, MaterialPageRoute(builder: (_) => const DonatePage())), child: const Text('Donar a Dropix Tools')),
+      for (final (label, page) in const <(String, Widget)>[
+        ('Centro de recompensas', RewardsPage()),
+        ('Planes', PlansPage()),
+      ])
+        OutlinedButton(
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => page)),
+            child: Text(label)),
       const Text('Vistos recientemente', style: TextStyle(fontWeight: FontWeight.bold)),
       SizedBox(
         height: 160,

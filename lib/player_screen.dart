@@ -14,6 +14,7 @@ import 'package:flutter/services.dart';
 import 'package:media_kit_video/media_kit_video.dart' as mkv;
 
 import 'main.dart';
+import 'rewards.dart';
 
 final List<V> cola = [];
 
@@ -61,6 +62,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void initState() {
     super.initState();
+    Rewards.mark('video');
     positionSub = player.stream.position.listen(_skip);
     endSub = player.stream.completed.listen((end) {
       if (end) _ended();

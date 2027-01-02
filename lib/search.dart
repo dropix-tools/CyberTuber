@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 import 'main.dart';
+import 'rewards.dart';
 
 /// Buscador con sugerencias e historial, como en YouTube.
 class SearchPage extends StatefulWidget {
@@ -75,6 +76,7 @@ class _SearchPageState extends State<SearchPage> {
       ..insert(0, q);
     if (history.length > 20) history.removeLast();
     await _save();
+    await Rewards.mark('search');
     if (mounted) Navigator.pop(context, q);
   }
 

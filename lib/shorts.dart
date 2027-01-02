@@ -6,6 +6,7 @@ import 'package:media_kit_video/media_kit_video.dart' as mkv;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 import 'main.dart';
+import 'rewards.dart';
 
 /// Shorts a pantalla completa: se desliza hacia arriba para pasar al siguiente.
 class ShortsScreen extends StatefulWidget {
@@ -57,6 +58,7 @@ class _ShortsScreenState extends State<ShortsScreen> {
   void initState() {
     super.initState();
     _more();
+    Rewards.mark('shorts');
     bg?.player?.pause();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   }
