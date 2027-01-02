@@ -3,6 +3,10 @@ P = pathlib.Path
 kt = next(P('android/app/src/main').rglob('MainActivity.kt'))
 pkg = kt.read_text().split()[1]
 kt.write_text('package ' + pkg + '\n' + '''
+import android.app.PictureInPictureParams
+import android.content.res.Configuration
+import android.os.Build
+import android.util.Rational
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -35,8 +39,38 @@ object Net : Downloader() {
 }
 
 class MainActivity : AudioServiceActivity() {
+    private var pip: MethodChannel? = null
+    private var autoPip = false
+
+    private fun enterPip() {
+        if (Build.VERSION.SDK_INT < 26) return
+        try {
+            enterPictureInPictureMode(
+                PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build())
+        } catch (e: Exception) {
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (autoPip) enterPip()
+    }
+
+    override fun onPictureInPictureModeChanged(inPip: Boolean, config: Configuration) {
+        super.onPictureInPictureModeChanged(inPip, config)
+        pip?.invokeMethod("changed", inPip)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        pip = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cybertuber/pip")
+        pip?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "enter" -> enterPip()
+                "auto" -> autoPip = call.arguments == true
+            }
+            result.success(null)
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cybertuber/motor")
             .setMethodCallHandler { call, result ->
                 val id = call.argument<String>("id")
@@ -64,7 +98,9 @@ class MainActivity : AudioServiceActivity() {
 }
 ''')
 m = P('android/app/src/main/AndroidManifest.xml')
-m.write_text(m.read_text().replace('com.ryanheise.audioservice.AudioServiceActivity', '.MainActivity'))
+m.write_text(m.read_text()
+    .replace('com.ryanheise.audioservice.AudioServiceActivity', '.MainActivity')
+    .replace('android:name=".MainActivity"', 'android:name=".MainActivity" android:supportsPictureInPicture="true"'))
 with open('android/build.gradle.kts', 'a') as f:
     f.write('\nallprojects { repositories { maven { url = uri("https://jitpack.io") } } }\n')
 with open('android/app/build.gradle.kts', 'a') as f:

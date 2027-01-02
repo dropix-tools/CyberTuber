@@ -14,6 +14,8 @@ import 'package:flutter/services.dart';
 import 'package:media_kit_video/media_kit_video.dart' as mkv;
 
 import 'main.dart';
+import 'official.dart';
+import 'pip.dart';
 import 'rewards.dart';
 
 final List<V> cola = [];
@@ -36,7 +38,68 @@ class PlayerScreen extends StatefulWidget {
   State<PlayerScreen> createState() => _PlayerScreenState();
 }
 
-class _PlayerScreenState extends State<PlayerScreen> {
+class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver {
+  int life = 0;
+  int? bgGen; // video que quedo en solo audio al salir de la app
+  Map<String, String>? bgUrls;
+  String? officialShown;
+
+  void _pipChanged() {
+    if (mounted) setState(() {});
+  }
+
+  // Al salir de la app se cambia a la pista de audio para no gastar datos.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!Platform.isAndroid) return;
+    if (state == AppLifecycleState.paused) {
+      _onlyAudio(++life);
+    } else if (state == AppLifecycleState.resumed) {
+      _restoreVideo(++life);
+    }
+  }
+
+  Future<void> _onlyAudio(int l) async {
+    if (audioOnly || video.live || Pip.active.value || status.isNotEmpty || bgGen == gen) return;
+    final g = gen;
+    try {
+      final r = await const MethodChannel('cybertuber/motor')
+          .invokeMapMethod<String, String>('streams', {'id': video.id.value})
+          .timeout(const Duration(seconds: 20));
+      if (!mounted || g != gen || l != life || r?['audio'] == null) return;
+      bgUrls = r;
+      bgGen = g;
+      await player.open(Media(r!['audio']!, start: player.state.position),
+          play: player.state.playing);
+    } catch (e) {
+      debugPrint('Solo audio: $e');
+      if (mounted && l == life) await player.setVideoTrack(VideoTrack.no());
+    }
+  }
+
+  Future<void> _restoreVideo(int l) async {
+    if (bgGen != gen) {
+      bgGen = null;
+      if (!audioOnly) await player.setVideoTrack(VideoTrack.auto());
+      return;
+    }
+    bgGen = null;
+    final r = bgUrls!;
+    final position = player.state.position;
+    final playing = player.state.playing;
+    final muxed = r['muxed'];
+    await player.open(Media(muxed ?? r['video']!, start: position), play: false);
+    if (muxed == null) await player.setAudioTrack(AudioTrack.uri(r['audio']!));
+    if (playing && l == life) await player.play();
+  }
+
+  void _official() {
+    if (!mounted) return;
+    player.pause();
+    Navigator.push(
+        context, MaterialPageRoute(builder: (_) => OfficialPage(id: video.id.value)));
+  }
+
   final yt = YoutubeExplode();
   final player = Player();
   late final controller = mkv.VideoController(player);
@@ -63,6 +126,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void initState() {
     super.initState();
     Rewards.mark('video');
+    WidgetsBinding.instance.addObserver(this);
+    Pip.init();
+    Pip.active.addListener(_pipChanged);
     positionSub = player.stream.position.listen(_skip);
     endSub = player.stream.completed.listen((end) {
       if (end) _ended();
@@ -77,6 +143,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    Pip.active.removeListener(_pipChanged);
+    Pip.auto(false);
     widget.request.removeListener(_requested);
     positionSub?.cancel();
     endSub?.cancel();
@@ -313,6 +382,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
       }
     }
     if (mounted && g == gen) setState(() => status = 'No se pudo reproducir. Toca para reintentar.\n$last\n${motor ?? ''}');
+    // Plan B automatico, una sola vez por video.
+    if (mounted && g == gen && Platform.isAndroid && !widget.mini && officialShown != video.id.value) {
+      officialShown = video.id.value;
+      _official();
+    }
   }
 
   Future<void> _loadSponsors() async {
@@ -638,6 +712,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (Platform.isAndroid) {
+      Pip.auto(!widget.mini && !audioOnly && status.isEmpty);
+    }
+    if (Pip.active.value) {
+      return Material(
+          color: Colors.black,
+          child: mkv.Video(
+              controller: controller,
+              controls: mkv.NoVideoControls,
+              pauseUponEnteringBackgroundMode: false));
+    }
     if (widget.mini) return _miniBar();
     final v = video;
     final canSave = (Platform.isAndroid || manifest != null) && progress == null;
@@ -721,6 +806,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     0: 'Apagado', 15: '15 min', 30: '30 min', 60: '60 min', -1: 'Al terminar el video'
                   }, _setSleep),
                   _action(Icons.fullscreen, 'Pantalla completa', _fullscreen),
+                  if (Platform.isAndroid)
+                    _action(Icons.picture_in_picture_alt, 'Flotante', Pip.enter),
+                  if (Platform.isAndroid) _action(Icons.public, 'Plan B', _official),
                   _action(Icons.download, 'Video',
                       canSave ? () => _save(audio: false) : null),
                   _action(Icons.music_note, 'Audio',
