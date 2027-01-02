@@ -20,6 +20,7 @@ import 'plans.dart';
 import 'rewards.dart';
 import 'search.dart';
 import 'shorts.dart';
+import 'account.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -506,6 +507,10 @@ class _HomeScreenState extends State<HomeScreen> {
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 12,
+        actions: [
+          IconButton(
+              icon: const Icon(Icons.account_circle), onPressed: () => showAccount(context)),
+        ],
         title: SizedBox(
           height: 42,
           child: TextField(

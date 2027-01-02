@@ -7,6 +7,7 @@ import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 import 'main.dart';
 import 'rewards.dart';
+import 'share.dart';
 
 /// Shorts a pantalla completa: se desliza hacia arriba para pasar al siguiente.
 class ShortsScreen extends StatefulWidget {
@@ -248,12 +249,7 @@ class _ShortState extends State<_Short> {
                   widget.isOn('later', widget.video) ? Icons.bookmark : Icons.bookmark_border,
                   'Guardar',
                   () => _toggle('later')),
-              _button(Icons.share, 'Compartir', () {
-                Clipboard.setData(
-                    ClipboardData(text: 'https://youtu.be/${widget.video.id.value}'));
-                ScaffoldMessenger.of(context)
-                    .showSnackBar(const SnackBar(content: Text('Enlace copiado')));
-              }),
+              _button(Icons.share, 'Compartir', () => shareVideo(context, widget.video.id.value)),
             ]),
           ),
           Positioned(

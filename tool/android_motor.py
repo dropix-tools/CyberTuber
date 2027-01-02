@@ -4,6 +4,7 @@ kt = next(P('android/app/src/main').rglob('MainActivity.kt'))
 pkg = kt.read_text().split()[1]
 kt.write_text('package ' + pkg + '\n' + '''
 import android.app.PictureInPictureParams
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
 import android.util.Rational
@@ -68,6 +69,9 @@ class MainActivity : AudioServiceActivity() {
             when (call.method) {
                 "enter" -> enterPip()
                 "auto" -> autoPip = call.arguments == true
+                "share" -> startActivity(Intent.createChooser(
+                    Intent(Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, call.arguments as String), "Compartir"))
             }
             result.success(null)
         }

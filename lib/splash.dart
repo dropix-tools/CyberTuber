@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'account.dart';
 import 'home.dart';
 import 'main.dart';
 
@@ -20,9 +21,11 @@ class _SplashState extends State<Splash> with SingleTickerProviderStateMixin {
   void initState() {
     super.initState();
     anim.forward();
-    Future.delayed(const Duration(milliseconds: 2400), () {
+    final session = Account.load();
+    Future.delayed(const Duration(milliseconds: 2400), () async {
+      final logged = await session;
       if (!mounted) return;
-      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const HomeScreen()));
+      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => logged ? const HomeScreen() : const AuthScreen()));
     });
   }
 

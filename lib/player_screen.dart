@@ -16,6 +16,7 @@ import 'package:media_kit_video/media_kit_video.dart' as mkv;
 import 'main.dart';
 import 'official.dart';
 import 'pip.dart';
+import 'share.dart';
 import 'rewards.dart';
 
 final List<V> cola = [];
@@ -552,10 +553,14 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       [])
     ..sort((a, b) => b.compareTo(a));
 
-  Future<void> _fullscreen() async {
+  bool wasLandscape = false;
+  double tapX = 0;
+
+  Future<void> _fullscreen({bool auto = false}) async {
+    wasLandscape = true;
     final tall = (player.state.height ?? 0) > (player.state.width ?? 0);
     var fill = false;
-    await SystemChrome.setPreferredOrientations(tall
+    if (!auto) await SystemChrome.setPreferredOrientations(tall
         ? [DeviceOrientation.portraitUp]
         : [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
@@ -564,7 +569,14 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         context,
         MaterialPageRoute(
             builder: (_) => StatefulBuilder(
-                builder: (_, redraw) => Scaffold(
+                builder: (c, redraw) {
+                  // Si entro al girar, sale al volver a vertical.
+                  if (auto && MediaQuery.orientationOf(c) == Orientation.portrait) {
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (c.mounted && (ModalRoute.of(c)?.isCurrent ?? false)) Navigator.pop(c);
+                    });
+                  }
+                  return Scaffold(
                         body: Stack(children: [
                       mkv.Video(
                           key: ValueKey(fill),
@@ -578,7 +590,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                               icon: Icon(fill ? Icons.zoom_in_map : Icons.zoom_out_map,
                                   color: Colors.white),
                               onPressed: () => redraw(() => fill = !fill))),
-                    ])))));
+                    ]));
+                })));
     await SystemChrome.setPreferredOrientations([]);
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   }
@@ -644,6 +657,11 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         child: GestureDetector(
           onVerticalDragEnd: (d) {
             if ((d.primaryVelocity ?? 0) > 200) widget.onMini();
+          },
+          onDoubleTapDown: (d) => tapX = d.localPosition.dx,
+          onDoubleTap: () {
+            final back = tapX < MediaQuery.sizeOf(context).width / 2;
+            player.seek(player.state.position + Duration(seconds: back ? -10 : 10));
           },
           onTap: () {
             if (status.startsWith('No se pudo')) {
@@ -724,6 +742,19 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
               pauseUponEnteringBackgroundMode: false));
     }
     if (widget.mini) return _miniBar();
+    if (MediaQuery.orientationOf(context) == Orientation.portrait) {
+      wasLandscape = false;
+    } else if (Platform.isAndroid &&
+        !wasLandscape &&
+        status.isEmpty &&
+        !audioOnly &&
+        MediaQuery.sizeOf(context).width > 500 &&
+        (ModalRoute.of(context)?.isCurrent ?? false)) {
+      wasLandscape = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _fullscreen(auto: true);
+      });
+    }
     final v = video;
     final canSave = (Platform.isAndroid || manifest != null) && progress == null;
     final subbed = widget.isOn('sub', v);
@@ -772,11 +803,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                       likes == null ? 'Me gusta' : _short(likes), () => _flip('liked')),
                   _action(audioOnly ? Icons.videocam : Icons.headphones,
                       audioOnly ? 'Ver video' : 'Solo audio', _ghost),
-                  _action(Icons.share, 'Copiar enlace', () {
-                    Clipboard.setData(
-                        ClipboardData(text: 'https://youtu.be/${v.id.value}'));
-                    _msg('Enlace copiado');
-                  }),
+                  _action(Icons.share, 'Compartir', () => shareVideo(context, v.id.value)),
                   _action(Icons.watch_later_outlined, 'Ver más tarde', () => _flip('later')),
                   _action(Icons.playlist_add, 'Añadir a lista', () => _flip('pl')),
                   PopupMenuButton<int>(

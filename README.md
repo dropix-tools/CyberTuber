@@ -23,6 +23,8 @@
 
 - Shorts a pantalla completa: desliza, doble toque para me gusta
 
+- Doble toque para adelantar, pantalla completa al girar y compartir
+
 ## Instalación
 
 - **Android:** descarga el APK e instálalo.
